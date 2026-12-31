@@ -1,4 +1,5 @@
-/* MYS가계부 v16 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v17 — 파일만 올리면 알아서 척척척
+ * v17: 카드·계좌 시트 거래 줄 역할 분리 — 왼쪽 본체(날짜·상호·금액) 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지(생활/제외/사업/이체) 탭 → 분류 순환(cycleCls) · 저장·삭제 후 원래 카드·계좌 시트로 복귀 · 캐시 family-ledger-v17
  * v16: '스마트출금'의 '마트' 오탐 수정(core.js inferCategory) · 카드·계좌 시트 헤더 '국민은행 ✎ 2026년 12월' 말줄임 수정(.acct-h-title flex:1 1 auto) · 캐시 family-ledger-v16
  * v15: 홈 카드·계좌 행 iOS 스타일 스와이프 삭제(왼쪽으로 쓱 → 빨간 '삭제' 버튼 → 확인 다이얼로그 → 이번 달 내역 삭제) · 이체 자동 분류 줄을 탭하면 생활로 되살리기(취소·환불만 고정) · 캐시 family-ledger-v15
  * v14: 카드·계좌 바텀시트 하단 '이번 달 내역 삭제' 원탭 버튼(확인 다이얼로그 → 해당 계좌·귀속 월 거래·기준 명세 삭제) · 잠금 화면 입장 버튼 타원 CSS 충돌 수정 · 캐시 family-ledger-v14
@@ -27,7 +28,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '16.0.0';
+  var APP_VERSION = '17.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -731,7 +732,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '16';
+  var LOGO_VER = '17';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -957,8 +958,8 @@
     var v = Math.round((Number(p) || 0) * 10) / 10;
     return (v % 1 === 0 ? String(v) : v.toFixed(1)) + '%';
   }
-  // 시트 안 거래 줄: 누르면 분류(생활 → 제외 → 사업 → 생활) 순환.
-  // v15: 취소·환불(isCancel)만 고정 — 이체(isTransfer/cls 'transfer') 줄은 탭하면 생활로 되살림
+  // 시트 안 거래 줄 (v17): 왼쪽 본체 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지 탭 → 분류 순환(cycleCls)
+  // v15: 취소·환불(isCancel)만 배지 고정(취소) — 이체(isTransfer/cls 'transfer') 줄의 배지는 탭하면 생활로 되살림
   function acctTxRowHtml(t) {
     var isCancelRow = !!t.isCancel;
     var isTransferRow = !!(t.isTransfer || t.cls === 'transfer');
@@ -970,19 +971,23 @@
     if (t.billingMonth && t.billingMonth !== (t.date || '').slice(0, 7)) subParts.push(t.date + ' 결제');
     if (t.note) subParts.push(t.note);
     var sub = subParts.join(' · ');
-    var inner = '<span class="lrow-top srow-top">' +
+    // v17: 역할 분리 — 왼쪽 본체(날짜·상호·금액) 탭 = 거래 수정 시트, 오른쪽 분류 배지 탭 = 분류 순환
+    var body = '<span class="lrow-top srow-top">' +
         '<span class="lr-date">' + esc(dateTxt) + '</span>' +
         '<span class="lr-mer">' + esc(t.merchant) + '</span>' +
         '<span class="lr-amt' + (t.isCancel ? ' cancel' : '') + '">' + C.fmtWon(t.amount) + '</span>' +
-        '<span class="cls c-' + cls + '">' + chip + '</span>' +
       '</span>' +
       (sub ? '<span class="lr-sub">' + esc(sub) + '</span>' : '');
+    var bodyAria = t.merchant + ' ' + C.fmtWon(t.amount) + ' — 눌러서 금액·상호·메모 수정';
+    var bodyBtn = '<button type="button" class="lrow-main srow-main" data-action="open-tx" data-id="' + esc(t.id) +
+      '" aria-label="' + esc(bodyAria) + '">' + body + '</button>';
     if (isCancelRow) {
-      return '<div class="lrow srow"><div class="lrow-main srow-main">' + inner + '</div></div>';
+      return '<div class="lrow srow">' + bodyBtn + '<span class="cls c-transfer srow-cls" aria-label="취소">취소</span></div>';
     }
-    var aria = t.merchant + ' ' + C.fmtWon(t.amount) + ' ' + chip + (isTransferRow ? ' — 눌러서 생활로 바꾸기' : ' — 눌러서 분류 바꾸기');
-    return '<div class="lrow srow"><button type="button" class="lrow-main srow-main" data-action="cycle-class" data-id="' + esc(t.id) +
-      '" aria-label="' + esc(aria) + '">' + inner + '</button></div>';
+    var chipAria = '분류 ' + chip + (isTransferRow ? ' — 눌러서 생활로 바꾸기' : ' — 눌러서 분류 바꾸기');
+    var chipBtn = '<button type="button" class="cls c-' + cls + ' srow-cls" data-action="cycle-class" data-id="' + esc(t.id) +
+      '" aria-label="' + esc(chipAria) + '">' + chip + '</button>';
+    return '<div class="lrow srow">' + bodyBtn + chipBtn + '</div>';
   }
   function catBlockHtml(g, open) {
     var width = Math.max(2, Math.min(100, Number(g.pct) || 0));
@@ -1034,7 +1039,7 @@
     } else if (!groups.length) {
       body = '<div class="empty">이체 줄만 있어요.<br>전체 탭에서 볼 수 있어요.</div>';
     } else {
-      body = '<div class="cat-hint">큰 금액 순 · 줄을 톡 누르면 생활 → 제외 → 사업</div>' +
+      body = '<div class="cat-hint">큰 금액 순 · 줄은 수정 · 오른쪽 배지는 생활 → 제외 → 사업</div>' +
         '<div class="cat-list">' + groups.map(function (g) { return catBlockHtml(g, !!openMap[g.id]); }).join('') + '</div>' +
         (transferCount > 0 ? '<div class="cat-note">이체 ' + transferCount + '건은 빼고 묶었어요 · 전체 탭에서 볼 수 있어요</div>' : '');
     }
@@ -1970,10 +1975,21 @@
   // ═══════════════ 11. 거래 편집 시트 ═══════════════
   function openTxSheet(id) {
     var t = findTx(id); if (!t) return;
+    // v17: 카드·계좌 시트 안에서 열었으면 저장·삭제·닫기 후 그 시트로 자연스럽게 복귀
+    var cur = state.sheet;
+    var back = (cur && cur.kind === 'acct')
+      ? { kind: 'acct', accountId: cur.accountId, month: cur.month, view: cur.view || 'cat', open: Object.assign({}, cur.open || {}) }
+      : null;
     showSheet({
-      kind: 'tx', id: t.id,
+      kind: 'tx', id: t.id, back: back,
       draft: { date: t.date, merchant: t.merchant, amount: t.amount, cls: t.cls, accountId: t.accountId, who: t.who, note: t.note || '' }
     });
+  }
+  // v17: 거래 수정 시트를 닫을 때 원래 카드·계좌 시트가 있으면 그쪽으로 복귀
+  function leaveTxSheet(sh) {
+    state.sheetSeq++;
+    if (sh && sh.back) { state.sheet = sh.back; renderSheet(); }
+    else { state.sheet = null; renderSheet(); }
   }
   function txSheetHtml(sh) {
     var d = sh.draft;
@@ -2037,7 +2053,9 @@
       accountId: accId, who: who, note: note, updatedAt: Date.now()
     };
     var id = sh.id;
-    state.sheetSeq++; state.sheet = null;
+    var back = sh.back || null;
+    state.sheetSeq++;
+    state.sheet = back;
     renderSheet();
     store.updateTx(id, patch);
     showToast('저장했어요');
@@ -2154,6 +2172,7 @@
     // 시트 바깥(어두운 배경) 탭 → 닫기 (이름 바꾸기 시트에선 원래 카드 시트로 돌아가기)
     if (t && t.classList && t.classList.contains('backdrop')) {
       if (state.sheet && state.sheet.kind === 'rename') returnToAcctSheet(state.sheet);
+      else if (state.sheet && state.sheet.kind === 'tx' && state.sheet.back) leaveTxSheet(state.sheet);
       else closeSheet();
       return;
     }
@@ -2287,7 +2306,12 @@
       case 'ai-open-settings': openSettingsForKey(); break;
 
       // 거래 편집 시트
-      case 'tx-close': closeSheet(); break;
+      case 'tx-close': {
+        var shT = state.sheet;
+        if (shT && shT.kind === 'tx' && shT.back) leaveTxSheet(shT);
+        else closeSheet();
+        break;
+      }
       case 'tx-set-cls': txSetCls(el.getAttribute('data-cls')); break;
       case 'tx-save': saveTxSheet(); break;
       case 'tx-delete': {
@@ -2302,7 +2326,9 @@
             {
               label: '삭제', style: 'danger',
               onClick: function () {
-                state.sheetSeq++; state.sheet = null; renderSheet();
+                state.sheetSeq++;
+                state.sheet = sh2.back || null;
+                renderSheet();
                 store.removeTx(tid);
                 showToast('삭제했어요');
               }
