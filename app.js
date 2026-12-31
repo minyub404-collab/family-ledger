@@ -1,4 +1,5 @@
-/* MYS가계부 v20 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v21 — 파일만 올리면 알아서 척척척
+ * v21: '명세 없음' 배지 제거 — 기준 총액이 없는 카드·계좌는 홈 행·시트 헤더 모두 배지 없이 금액만(맞음 ✓ · 차이 ±X원 배지는 그대로) · 캐시 family-ledger-v21
  * v20: 홈 3칸(순 생활비/고정비/사업지출비) 바로 아래 미니 3칸 '적금·배달·유류비' 추가(총지출에 다시 더하지 않는 교차 요약) · 카테고리 '💰 적금' 신설(적금·청약·연금저축·IRP·ISA, 새로 읽은 줄은 고정비로 기본 제안) · 거래 수정 시트에 카테고리 선택(적금 고르면 생활→고정비) · 캐시 family-ledger-v20
  * v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 — 홈 큰 숫자를 '총지출'로 바꾸고 바로 아래 3칸(순 생활비/고정비/사업지출비) + 카드대금·이체·제외 별도 한 줄 · 거래 분류에 '고정비(fixed)' 추가(생활 → 고정 → 사업 → 제외 1탭 순환, 수정 시트 5칩) · 새로 읽은 줄에만 보험·통신·렌탈·구독·적금·청약·대출이자 키워드로 고정비 기본 제안(저장된 분류는 건드리지 않음) · 캐시 family-ledger-v19
  * v18: Firebase 실시간 부부 동기화 연결(family-ledger-a3fa5) — config.js에 firebaseConfig 반영(가족 비밀번호는 첫 화면에서 정하고 SHA-256 앞 20자리가 가정 ID) · 설정 → 공유·백업에 '실시간 동기화' 상태·가정 ID 복사·Firestore 안내 표시 · 규칙 게시 전 permission-denied·연결 지연은 깔끔한 안내로 표시 · 캐시 family-ledger-v18
@@ -31,7 +32,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '20.0.0';
+  var APP_VERSION = '21.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -781,14 +782,15 @@
   }
 
   // ═══════════════ 6. 홈(결산) ═══════════════
+  // v21: '명세 없음' 배지 제거 — 기준 총액이 없는 계좌는 배지 자체를 그리지 않는다(금액만 오른쪽 정렬)
   function acctBadgeHtml(a) {
     if (a.badge === 'ok') return '<span class="pill ok">✓</span>';
     if (a.badge === 'diff') return '<span class="pill diff">차이 ' + esc(C.fmtSignedWon(a.diff)) + '</span>';
-    return '<span class="pill none">명세 없음</span>';
+    return '';
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '20';
+  var LOGO_VER = '21';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
