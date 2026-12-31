@@ -15,10 +15,14 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '4.0.0';
+  var APP_VERSION = '5.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
-  var DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+  // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
+  // 새 API 키로는 HTTP 404가 난다. 무료 대체 모델을 기본값/폴백으로 사용한다.
+  var DEFAULT_GEMINI_MODEL = 'gemini-3.5-flash-lite';
+  var LEGACY_DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
+  var GEMINI_FALLBACK_MODELS = ['gemini-3.5-flash-lite', 'gemini-3.8-flash', 'gemini-3.6-flash'];
   var MAX_FILES = 12;
   var MAX_FILE_BYTES = 10 * 1024 * 1024;   // 파일 1개 최대 10MB
   var MAX_TOTAL_BYTES = 14 * 1024 * 1024;  // 한 번에 올리는 합계 최대 14MB (Gemini inline 요청 20MB 제한 이내)
@@ -948,9 +952,21 @@
 
   // ═══════════════ 9. 설정 탭 ═══════════════
   function geminiKey() { return String(lsGet(LS.geminiKey) || lsGet('geminiApiKey') || '').trim(); }
+  function cleanModelName(v) {
+    var m = String(v || '').trim().replace(/^models\//i, '');
+    return m.replace(/\s+/g, '');
+  }
   function geminiModel() {
-    var m = String(lsGet(LS.geminiModel) || '').trim();
-    return m || DEFAULT_GEMINI_MODEL;
+    var raw = lsGet(LS.geminiModel);
+    var m = cleanModelName(raw);
+    if (!m) return DEFAULT_GEMINI_MODEL;
+    // 예전 기본값이 저장돼 있으면 설정을 손대지 않아도 새 기본 모델로 자동 교체
+    if (m === LEGACY_DEFAULT_GEMINI_MODEL) {
+      lsSet(LS.geminiModel, DEFAULT_GEMINI_MODEL);
+      return DEFAULT_GEMINI_MODEL;
+    }
+    if (m !== String(raw || '').trim()) lsSet(LS.geminiModel, m);
+    return m;
   }
   function syncLine() {
     if (!IS_FIREBASE) return { cls: 'local', text: '로컬 저장 모드 · 이 기기에만 저장돼요' };
@@ -977,8 +993,8 @@
         '<button type="button" class="btn primary sm" id="btnSaveKey" data-action="save-key">저장</button></div>';
     }
     html += '<details class="fold" data-fold="key"' + (state.openFold.key ? ' open' : '') + '><summary>모델 · 보안 · 무료 키 발급</summary><div class="fold-body">' +
-        '<div class="inline-row"><label for="geminiModelInput">모델</label><input id="geminiModelInput" class="input" type="text" list="geminiModelList" value="' + esc(geminiModel()) + '" placeholder="gemini-2.5-flash" spellcheck="false" aria-label="Gemini 모델"><button type="button" class="btn soft sm" data-action="save-model">저장</button></div>' +
-        '<datalist id="geminiModelList"><option value="gemini-2.5-flash"></option><option value="gemini-2.5-flash-lite"></option><option value="gemini-2.5-pro"></option></datalist>' +
+        '<div class="inline-row"><label for="geminiModelInput">모델</label><input id="geminiModelInput" class="input" type="text" list="geminiModelList" value="' + esc(geminiModel()) + '" placeholder="gemini-3.5-flash-lite" spellcheck="false" aria-label="Gemini 모델"><button type="button" class="btn soft sm" data-action="save-model">저장</button></div>' +
+        '<datalist id="geminiModelList"><option value="gemini-3.5-flash-lite"></option><option value="gemini-3.8-flash"></option><option value="gemini-3.6-flash"></option></datalist>' +
         '<div class="fold-hint">키는 <b>이 기기 브라우저에만</b> 저장돼요. 코드·GitHub·JSON 백업에는 절대 들어가지 않고, 언제든 위에서 삭제할 수 있어요.</div>' +
         '<div class="fold-warn">⚠ 카드번호·주민번호·계좌번호 전체가 보이는 화면은 올리지 마세요. <b>상호·금액만 보이게 가린 내역 화면</b>만 올려 주세요.</div>' +
         '<ol><li><a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener">aistudio.google.com/apikey</a> 접속 (구글 로그인)</li>' +
@@ -1099,9 +1115,32 @@
     if (/API key not valid|API_KEY_INVALID/i.test(bodyText || '')) hint = 'API 키가 올바르지 않아요.';
     else if (status === 429) hint = '무료 사용량을 잠시 넘었어요. 잠시 뒤 다시 시도해 주세요.';
     else if (status === 403) hint = 'API 키 권한을 확인해 주세요.';
+    else if (status === 404) hint = '지금은 쓸 수 없는 모델이에요.';
     return (hint ? hint + ' ' : '') + '(HTTP ' + status + ')';
   }
-  function callGemini(key, model, atts, names) {
+  function geminiErrorDetail(err) {
+    if (!err) return '';
+    var body = String(err.body || '');
+    var msg = '';
+    try {
+      var j = JSON.parse(body);
+      msg = (j && j.error && j.error.message) || (j && j.message) || '';
+    } catch (e) { msg = body; }
+    msg = String(msg || '').replace(/\s+/g, ' ').trim();
+    if (msg.length > 180) msg = msg.slice(0, 180) + '…';
+    var parts = [];
+    if (err.status) parts.push('status: ' + err.status);
+    if (msg) parts.push('message: ' + msg);
+    return parts.join(', ');
+  }
+  // 모델이 사라졌거나(deprecated) 없는 모델일 때만 폴백 대상으로 본다.
+  function isGeminiModelMissing(err) {
+    if (!err) return false;
+    if (err.status === 404) return true;
+    var text = String(err.body || '') + ' ' + String(err.message || '');
+    return /model[\s\S]{0,160}(not found|deprecated|not supported|no longer|is not available|discontinued)/i.test(text) || /deprecated/i.test(text);
+  }
+  function callGeminiOne(key, model, atts, names) {
     var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + encodeURIComponent(model) +
       ':generateContent?key=' + encodeURIComponent(key);
     var parts = [{ text: buildGeminiPrompt(names) }];
@@ -1111,9 +1150,10 @@
       parts.push({ inline_data: { mime_type: m[1], data: m[2] } });
     });
     function req(withSchema) {
+      // temperature 등 구버전 파라미터 없이 responseMimeType만 최소로 유지
       var body = {
         contents: [{ parts: parts }],
-        generationConfig: { responseMimeType: 'application/json', temperature: 0 }
+        generationConfig: { responseMimeType: 'application/json' }
       };
       if (withSchema) body.generationConfig.responseSchema = geminiSchema();
       return fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
@@ -1143,6 +1183,35 @@
       if (!text) throw new Error('응답이 비어 있어요');
       return text;
     });
+  }
+  // 선택한 모델이 404/deprecated면 아직 안 써 본 대체 모델로 순차 재시도
+  function callGemini(key, model, atts, names) {
+    var order = [];
+    function add(m) {
+      m = cleanModelName(m);
+      if (m && order.indexOf(m) < 0) order.push(m);
+    }
+    add(model);
+    GEMINI_FALLBACK_MODELS.forEach(add);
+    var tried = [];
+    function next(idx) {
+      if (idx >= order.length) {
+        return Promise.reject(new Error('사용할 수 있는 Gemini 모델이 없어요.'));
+      }
+      var m = order[idx];
+      tried.push(m);
+      return callGeminiOne(key, m, atts, names).catch(function (err) {
+        if (isGeminiModelMissing(err)) {
+          if (idx + 1 < order.length) return next(idx + 1);
+          var detail = geminiErrorDetail(err);
+          var e = new Error('사용할 수 있는 Gemini 모델을 찾지 못했어요.' + (detail ? ' (' + detail + ')' : ''));
+          e.status = err.status; e.body = err.body; e.tried = tried.slice();
+          throw e;
+        }
+        throw err;
+      });
+    }
+    return next(0);
   }
 
   function showSheet(obj) {
@@ -1506,7 +1575,7 @@
   }
   function saveGeminiModel() {
     var mi = document.getElementById('geminiModelInput');
-    var v = (mi ? String(mi.value || '') : '').trim() || DEFAULT_GEMINI_MODEL;
+    var v = cleanModelName(mi ? String(mi.value || '') : '') || DEFAULT_GEMINI_MODEL;
     lsSet(LS.geminiModel, v);
     renderAll();
     showToast('모델을 저장했어요: ' + v);
@@ -1722,6 +1791,8 @@
     });
     if (document.readyState === 'complete') registerServiceWorker();
     else window.addEventListener('load', registerServiceWorker);
+    // 앱을 열 때 예전 기본 모델(gemini-2.5-flash)이 저장돼 있으면 바로 새 모델로 교체
+    try { geminiModel(); } catch (e) {}
     boot();
   }
 
