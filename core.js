@@ -1,4 +1,4 @@
-/* 우리집 가계부 v2 — 공용 순수 로직 (DOM 없음)
+/* MYS가계부 v2 — 공용 순수 로직 (DOM 없음)
  * index.html에서 config.js 다음, app.js 앞에 로드됩니다.
  * 브라우저(window.FL_CORE)와 단위 테스트(Python/브라우저)에서 그대로 씁니다.
  *

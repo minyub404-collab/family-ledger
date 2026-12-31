@@ -1,4 +1,5 @@
-/* 우리집 가계부 v12 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v13 — 파일만 올리면 알아서 척척척
+ * v13: 앱 이름 MYS가계부 · 흰 바탕 하트 앱 아이콘(icon-180/192/512.png, favicon.svg) · 헤더·잠금 화면 하트 로고 · 캐시 family-ledger-v13
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
  * v12: 카드·은행 실제 공식 로고 타일(logos/*.svg, 로컬 번들·오프라인)로 교체(brandLogoHtml → <img>) +
  *      이름 바꾸기에서 빈 중복 계좌(국민은행 등)가 막던 문제 수정 — 빈 자리는 치우고 1탭 전환, 내역이 있으면 합치기 확인
@@ -22,8 +23,8 @@
   var CONFIG_HASH = C.normalizeHash(CONFIG_HASH_RAW);
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
-  var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '12.0.0';
+  var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
+  var APP_VERSION = '13.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -704,7 +705,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '12';
+  var LOGO_VER = '13';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
