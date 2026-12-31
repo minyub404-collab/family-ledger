@@ -1,4 +1,5 @@
-/* MYS가계부 v23 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v24 — 파일만 올리면 알아서 척척척
+ * v24: '🏛️ 세금' 카테고리 추가 — 수정 시트 #txCategory에서 관리비 다음·보험 앞. 자동차세·재산세·취득세·종합소득세·부가세·세금·홈택스·위택스 등 자동 분류 · 세금은 생활/고정/사업을 사용자가 그대로 고를 수 있게 고정비 강제 전환 없음 · 캐시 family-ledger-v24
  * v23: 홈 총지출 밑 6칸(순 생활비·고정비·사업지출비 / 적금·배달·유류비)을 누르면 상세 내역 바텀시트 — 홈 카드와 같은 금액·건수, 카드·계좌 로고·상호·날짜·메모·금액·분류 배지, 생활/고정/사업은 전체|카테고리별, 줄 탭 → 거래 수정 → 저장·삭제 후 이 시트로 복귀 · 캐시 family-ledger-v23
  * v22: '🏠 관리비' 카테고리 추가(관리비·아파트관리비·관리사무소·아파트아이·전기요금·도시가스·수도요금) — 새로 읽은 줄은 고정비 기본 제안 · 수정 시트에서 '관리비'를 고르면 생활→고정비 · 캐시 family-ledger-v22
  * v21: '명세 없음' 배지 제거 — 기준 총액이 없는 카드·계좌는 홈 행·시트 헤더 모두 배지 없이 금액만(맞음 ✓ · 차이 ±X원 배지는 그대로) · 캐시 family-ledger-v21
@@ -34,7 +35,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '23.0.0';
+  var APP_VERSION = '24.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -792,7 +793,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '23';
+  var LOGO_VER = '24';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -2306,6 +2307,7 @@
     }).join('');
     // v20: 카테고리 선택 — 수동 지정(없으면 자동 분류). '적금'을 고르면 생활이던 줄은 분류도 고정비로 바꿉니다.
     // v22: '관리비'를 골라도 마찬가지로 생활 → 고정비.
+    // v24: '세금'은 개인(생활·고정)·사업(부가세·종소세) 모두 가능해서 분류를 강제로 바꾸지 않습니다.
     var draftCat = C.normalizeCategory(d.category) || '';
     var autoCatId = C.inferCategory(d.merchant, d.note || '');
     var autoMeta = C.CATEGORY_MAP[autoCatId] || C.CATEGORY_MAP.etc;
@@ -2359,6 +2361,7 @@
     var catEl = document.getElementById('txCategory');
     var category = catEl ? (C.normalizeCategory(catEl.value) || '') : (C.normalizeCategory(sh.draft.category) || '');
     // v15: 편집 시트에서 이체 줄을 생활로 바꾸면 isTransfer 플래그도 함께 해제(그 반대도 동일)
+    // v24: '세금'(tax)은 여기 넣지 않습니다 — 사용자가 고른 생활/고정/사업을 그대로 둡니다.
     var cls = sh.draft.cls;
     if ((category === 'savings' || category === 'maintenance') && cls === 'living') cls = 'fixed';
     var patch = {
@@ -2720,6 +2723,7 @@
     if (t.id === 'restoreFile') { onRestoreFile(ev); return; }
     // v20: 거래 수정 시트 카테고리 선택 — 적금을 고르면 생활이던 줄은 분류도 고정비로
     // v22: 관리비도 같음 — 관리비를 고르면 생활이던 줄은 분류도 고정비로
+    // v24: 세금(tax)은 강제 전환 없음 — 생활·고정·사업을 그대로 유지
     if (t.id === 'txCategory') {
       var shC = state.sheet;
       if (!shC || shC.kind !== 'tx') return;
