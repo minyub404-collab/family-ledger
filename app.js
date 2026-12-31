@@ -1,5 +1,7 @@
-/* 우리집 가계부 v10 — 파일만 올리면 알아서 척척척
+/* 우리집 가계부 v11 — 파일만 올리면 알아서 척척척
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
+ * v11: 7·8자리 순 생활비 좌우 잘림 수정 — .hero-value clamp(28px,9.5vw,44px), 입력칸 16px 이상(iOS 포커스 자동 확대 방지)
+ *      + 카드·계좌 시트 헤더 탭 → 이름 바꾸기 미니 시트(원탭 추천 칩), 브랜드 로고 배지(brandLogoHtml), 보험·통신 키워드 보강
  * v10: 은행 통장 캡처 총액 추정 금지(인쇄된 합계만 statementTotal, 없으면 0) · 입금 제외 출금 전용 ·
  *      기준 총액 미표시 결과 시트 중립 배지 + 바로 담기 활성
  * v9: iOS Safari 캐시 엇박자(구버전 index.html + 신버전 app.js) 영구 수정 — HTML·CSS·JS 같은 버전 보장
@@ -19,7 +21,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '10.0.0';
+  var APP_VERSION = '11.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -698,10 +700,42 @@
     if (a.badge === 'diff') return '<span class="pill diff">차이 ' + esc(C.fmtSignedWon(a.diff)) + '</span>';
     return '<span class="pill none">명세 없음</span>';
   }
+  // ═══════════════ v11: 카드·은행 브랜드 로고 배지 (인라인 CSS, 외부 이미지 없음) ═══════════════
+  var BRAND_LOGOS = [
+    { re: /국민|kb/i, bg: '#FFBC00', fg: '#222222', text: 'KB', border: '' },
+    { re: /하나/i, bg: '#008485', fg: '#ffffff', text: 'H', border: '' },
+    { re: /현대/i, bg: '#111111', fg: '#ffffff', text: 'H', border: '#3a3f4b' },
+    { re: /삼성/i, bg: '#1428A0', fg: '#ffffff', text: 'S', border: '' },
+    { re: /신한/i, bg: '#0046FF', fg: '#ffffff', text: 'SH', border: '' },
+    { re: /우리/i, bg: '#0067AC', fg: '#ffffff', text: 'W', border: '' },
+    { re: /카카오/i, bg: '#FEE500', fg: '#191919', text: 'K', border: '' },
+    { re: /토스/i, bg: '#0064FF', fg: '#ffffff', text: 'T', border: '' },
+    { re: /농협|nh/i, bg: '#038F46', fg: '#ffffff', text: 'NH', border: '' },
+    { re: /롯데/i, bg: '#E60012', fg: '#ffffff', text: 'L', border: '' },
+    { re: /케이뱅크|k뱅크|kbank/i, bg: '#0F1F4C', fg: '#3B82F6', text: 'K', border: '' },
+    { re: /비씨|bc/i, bg: '#F04452', fg: '#ffffff', text: 'BC', border: '' }
+  ];
+  // 상호(name)로 브랜드를 찾으면 브랜드 배지를, 못 찾으면 account.color + 첫 글자 배지를 반환
+  function brandLogoHtml(name, fallbackColor) {
+    var s = String(name == null ? '' : name).trim();
+    var bg = '', fg = '#ffffff', txt = s ? s.charAt(0) : '?', border = '';
+    for (var i = 0; i < BRAND_LOGOS.length; i++) {
+      if (BRAND_LOGOS[i].re.test(s)) {
+        bg = BRAND_LOGOS[i].bg; fg = BRAND_LOGOS[i].fg; txt = BRAND_LOGOS[i].text; border = BRAND_LOGOS[i].border;
+        break;
+      }
+    }
+    if (!bg) {
+      bg = (typeof fallbackColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(fallbackColor)) ? fallbackColor : '#475569';
+      fg = '#ffffff'; txt = s ? s.charAt(0) : '?'; border = 'rgba(255,255,255,.22)';
+    }
+    var st = 'background:' + bg + ';color:' + fg + (border ? ';border-color:' + border : '');
+    return '<span class="bank-logo' + (txt.length > 1 ? ' two' : '') + '" style="' + st + '" aria-hidden="true">' + esc(txt) + '</span>';
+  }
   function acctRowHtml(a) {
     var badge = acctBadgeHtml(a);
     return '<button type="button" class="acct-row" data-action="open-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name + ' ' + C.fmtWon(a.living) + ' 카테고리별로 보기') + '">' +
-      '<span class="acct-left"><i class="dot" style="background:' + esc(a.color) + '"></i><span class="acct-name">' + esc(a.name) + '</span></span>' +
+      '<span class="acct-left">' + brandLogoHtml(a.name, a.color) + '<span class="acct-name">' + esc(a.name) + '</span></span>' +
       '<span class="acct-right"><span class="acct-amt">' + C.fmtWon(a.living) + '</span>' + badge + '</span></button>';
   }
   function confirmHtml(who, label, at) {
@@ -841,9 +875,13 @@
       '<div class="sheet-grab"></div>' +
       '<div class="acct-h">' +
         '<div class="acct-h-top">' +
-          '<div class="acct-h-title"><i class="dot" style="background:' + esc(a.color) + '"></i>' +
-            '<span class="acct-h-name">' + esc(a.name) + '</span>' +
-            '<span class="acct-h-month">' + esc(C.monthLabelKo(mk)) + '</span></div>' +
+          '<div class="acct-h-title">' +
+            '<button type="button" class="acct-h-rename" data-action="acct-rename-open" aria-label="' + esc(a.name) + ' 이름 바꾸기 — 누르면 이름 변경">' +
+              brandLogoHtml(a.name, a.color) +
+              '<span class="acct-h-name">' + esc(a.name) + '</span>' +
+              '<span class="acct-h-pen" aria-hidden="true">✎</span>' +
+              '<span class="acct-h-month">' + esc(C.monthLabelKo(mk)) + '</span>' +
+            '</button></div>' +
           '<button type="button" class="sheet-x" data-action="acct-close" aria-label="닫기">✕</button>' +
         '</div>' +
         '<div class="acct-h-sum"><span class="acct-h-total" id="acctTotal">' + C.fmtNum(a.total) + '<span class="won">원</span></span>' + acctBadgeHtml(a) + '</div>' +
@@ -859,6 +897,60 @@
         '<button type="button" class="btn soft block" data-action="acct-close">닫기</button>' +
       '</div>' +
       '</div>';
+  }
+
+  // ═══════════════ 6-3. 카드·계좌 이름 바꾸기 미니 시트 (v11) ═══════════════
+  var RENAME_PRESETS = ['국민은행', '하나은행', 'K뱅크', '현대카드', '삼성카드', '신한은행', '신한카드', '우리은행', '카카오뱅크', '토스뱅크', 'NH농협'];
+  function acctRenameSheetHtml(sh) {
+    var acc = C.findAccount(state.accounts, sh.accountId);
+    if (!acc) return '';
+    var chips = RENAME_PRESETS.map(function (n) {
+      return '<button type="button" class="rename-chip' + (n === acc.name ? ' is-cur' : '') + '" data-action="acct-rename-chip" data-name="' + esc(n) + '">' +
+        brandLogoHtml(n) + '<span>' + esc(n) + '</span></button>';
+    }).join('');
+    return '<div class="sheet rename-sheet" role="dialog" aria-modal="true" aria-label="카드·계좌 이름 바꾸기">' +
+      '<div class="sheet-grab"></div>' +
+      '<div class="rename-h">' +
+        '<div class="rename-title">' + brandLogoHtml(acc.name, acc.color) + '<span>이름 바꾸기</span></div>' +
+        '<button type="button" class="sheet-x" data-action="acct-rename-close" aria-label="닫기">✕</button>' +
+      '</div>' +
+      '<div class="sheet-scroll">' +
+        '<div class="rename-cur">지금 <b>' + esc(acc.name) + '</b> · 아래에서 고르거나 직접 입력하세요</div>' +
+        '<input id="acctRenameInput" class="input rename-input" type="text" maxlength="24" value="' + esc(acc.name) + '" placeholder="예: 국민은행" autocomplete="off" spellcheck="false" aria-label="새 카드·계좌 이름">' +
+        '<div class="rename-chips-label">원탭 추천 — 누르면 바로 바뀌어요</div>' +
+        '<div class="rename-chips">' + chips + '</div>' +
+        '<div class="rename-hint">이름만 바뀌고 거래·명세·확인 기록은 그대로 남아요. 로고도 새 이름에 맞춰 바뀝니다.</div>' +
+      '</div>' +
+      '<div class="sheet-foot"><button type="button" class="btn primary block big" data-action="acct-rename-save">저장</button></div>' +
+      '</div>';
+  }
+  function returnToAcctSheet(sh) {
+    if (!sh) { closeSheet(); return; }
+    state.sheet = { kind: 'acct', accountId: sh.accountId, month: sh.month, view: sh.view || 'cat', open: sh.open || {} };
+    renderSheet();
+  }
+  // 이름 바꾸기: 계좌 id는 그대로 두고 name만 바꿔 거래·명세·확인 기록을 100% 유지
+  function applyAccountRename(accountId, rawName) {
+    var acc = C.findAccount(state.accounts, accountId);
+    if (!acc) return false;
+    var name = String(rawName == null ? '' : rawName).replace(/\s+/g, ' ').trim().slice(0, 24);
+    if (!name) { showToast('이름을 비울 수 없어요'); return false; }
+    if (name === acc.name) { showToast('이미 같은 이름이에요'); return true; }
+    if (state.accounts.some(function (a) { return a.id !== accountId && a.name === name; })) {
+      showToast('이미 같은 이름이 있어요'); return false;
+    }
+    var kind = C.accountKindForIssuer(name);
+    var list = state.accounts.map(function (a) {
+      if (a.id !== accountId) return a;
+      var upd = Object.assign({}, a, { name: name });
+      if (kind === 'card' || kind === 'bank') upd.kind = kind;
+      return upd;
+    });
+    state.accounts = C.sanitizeAccounts(list);
+    store.setAccounts(list);
+    renderAll();
+    showToast('"' + name + '"(으)로 바꿨어요');
+    return true;
   }
 
   // ═══════════════ 7. 내역 탭 ═══════════════
@@ -1147,7 +1239,7 @@
       '<div class="card-desc">' + esc(hanaTxt) + '</div>' +
       '<details class="fold" data-fold="acct"' + (state.openFold.acct ? ' open' : '') + '><summary>계좌·카드 관리 · 하나은행 실적 목표</summary><div class="fold-body">' +
         state.accounts.map(function (a) {
-          return '<div class="acct-item"><i class="dot" style="background:' + esc(a.color) + '"></i>' +
+          return '<div class="acct-item">' + brandLogoHtml(a.name, a.color) +
             '<input class="input" type="text" data-acct-name="' + esc(a.id) + '" value="' + esc(a.name) + '" maxlength="24" aria-label="' + esc(a.name) + ' 이름">' +
             '<button type="button" class="rm" data-action="del-account" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name) + ' 삭제">✕</button></div>';
         }).join('') +
@@ -1722,7 +1814,8 @@
     }
     root.innerHTML = '<div class="backdrop" id="sheetBackdrop">' +
       (state.sheet.kind === 'tx' ? txSheetHtml(state.sheet)
-        : (state.sheet.kind === 'acct' ? acctSheetHtml(state.sheet) : aiSheetHtml(state.sheet))) + '</div>';
+        : (state.sheet.kind === 'acct' ? acctSheetHtml(state.sheet)
+        : (state.sheet.kind === 'rename' ? acctRenameSheetHtml(state.sheet) : aiSheetHtml(state.sheet)))) + '</div>';
     if (opts.keepScroll) { var sc2 = document.getElementById('sheetScroll'); if (sc2) sc2.scrollTop = prevScroll; }
     syncModalClass();
   }
@@ -1816,9 +1909,10 @@
   function onDocumentClick(ev) {
     var t = ev.target;
 
-    // 시트 바깥(어두운 배경) 탭 → 닫기
+    // 시트 바깥(어두운 배경) 탭 → 닫기 (이름 바꾸기 시트에선 원래 카드 시트로 돌아가기)
     if (t && t.classList && t.classList.contains('backdrop')) {
-      closeSheet();
+      if (state.sheet && state.sheet.kind === 'rename') returnToAcctSheet(state.sheet);
+      else closeSheet();
       return;
     }
     // 홈 메인 CTA: 키가 없으면 파일 고르기 대신 키 안내 시트
@@ -1843,6 +1937,33 @@
         openAcctSheet(el.getAttribute('data-id'));
         break;
       case 'acct-close': closeSheet(); break;
+      case 'acct-rename-open': {
+        var shR = state.sheet;
+        if (!shR || shR.kind !== 'acct') break;
+        state.sheet = { kind: 'rename', accountId: shR.accountId, month: shR.month, view: shR.view || 'cat', open: shR.open || {} };
+        renderSheet();
+        break;
+      }
+      case 'acct-rename-chip': {
+        var shRc = state.sheet;
+        if (!shRc || shRc.kind !== 'rename') break;
+        if (applyAccountRename(shRc.accountId, el.getAttribute('data-name'))) returnToAcctSheet(shRc);
+        break;
+      }
+      case 'acct-rename-save': {
+        var shRs = state.sheet;
+        if (!shRs || shRs.kind !== 'rename') break;
+        var rnInp = document.getElementById('acctRenameInput');
+        if (applyAccountRename(shRs.accountId, rnInp ? rnInp.value : '')) returnToAcctSheet(shRs);
+        else if (rnInp) { try { rnInp.focus(); } catch (e) {} }
+        break;
+      }
+      case 'acct-rename-close': {
+        var shRx = state.sheet;
+        if (!shRx || shRx.kind !== 'rename') { closeSheet(); break; }
+        returnToAcctSheet(shRx);
+        break;
+      }
       case 'acct-view': {
         var shA = state.sheet;
         if (!shA || shA.kind !== 'acct') break;
@@ -2019,9 +2140,20 @@
       if (k && state.openFold && (k in state.openFold)) state.openFold[k] = !!el.open;
     }, true);
     document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Enter' && ev.target && ev.target.id === 'acctRenameInput') {
+        var shE = state.sheet;
+        if (shE && shE.kind === 'rename') {
+          ev.preventDefault();
+          if (applyAccountRename(shE.accountId, ev.target.value)) returnToAcctSheet(shE);
+        }
+        return;
+      }
       if (ev.key !== 'Escape') return;
       if (state.dialog) closeDialog();
-      else if (state.sheet) closeSheet();
+      else if (state.sheet) {
+        if (state.sheet.kind === 'rename') returnToAcctSheet(state.sheet);
+        else closeSheet();
+      }
     });
     document.addEventListener('visibilitychange', function () {
       if (document.visibilityState === 'visible' && state.unlocked) renderAll();
