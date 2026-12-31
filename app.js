@@ -1,4 +1,4 @@
-/* 우리집 가계부 v6 — 파일만 올리면 알아서 척척척
+/* 우리집 가계부 v7 — 파일만 올리면 알아서 척척척
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
  * 순수 계산·파서·검증은 core.js(window.FL_CORE)에 있습니다.
  */
@@ -15,7 +15,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '6.0.0';
+  var APP_VERSION = '7.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -323,10 +323,18 @@
         var t = C.sanitizeTx(tx); if (!t) return;
         txs = txs.concat([t]); persist(); emit();
       },
-      addMany: function (list, statement) {
+      addMany: function (list, statement, updates) {
         var add = [];
         (list || []).forEach(function (r) { var t = C.sanitizeTx(r); if (t) add.push(t); });
         txs = txs.concat(add);
+        if (updates && updates.length) {
+          var um = {};
+          updates.forEach(function (u) { if (u && u.id && C.isValidMonthKey(u.billingMonth)) um[u.id] = u; });
+          txs = txs.map(function (t) {
+            var u = um[t.id]; if (!u) return t;
+            return C.sanitizeTx(Object.assign({}, t, { billingMonth: u.billingMonth, updatedAt: Date.now() })) || t;
+          });
+        }
         if (statement && C.isValidMonthKey(statement.month) && Number(statement.total) > 0) {
           var k = C.stmtKey(statement.month, statement.accountId);
           statements[k] = { total: Math.min(C.MAX_AMOUNT, Math.round(Number(statement.total))), updatedAt: Number(statement.updatedAt) || Date.now(), sample: !!statement.sample };
@@ -392,12 +400,14 @@
   }
 
   function firestoreTx(t) {
-    return {
+    var out = {
       date: t.date, accountId: t.accountId, merchant: t.merchant, amount: t.amount,
       cls: t.cls, isCancel: !!t.isCancel, isTransfer: !!t.isTransfer,
       who: t.who, note: t.note || '', sample: !!t.sample,
       createdAt: t.createdAt, updatedAt: t.updatedAt
     };
+    if (t.billingMonth && C.isValidMonthKey(t.billingMonth)) out.billingMonth = t.billingMonth;
+    return out;
   }
   function firebaseWriteError(err) {
     var code = (err && err.code) ? err.code : '';
@@ -516,11 +526,15 @@
         var t = C.sanitizeTx(tx); if (!t) return Promise.resolve();
         return fs.setDoc(txDoc(t.id), firestoreTx(t)).catch(firebaseWriteError);
       },
-      addMany: function (list, statement) {
+      addMany: function (list, statement, updates) {
         var ops = [];
         (list || []).forEach(function (r) {
           var t = C.sanitizeTx(r); if (!t) return;
           ops.push({ t: 'set', ref: txDoc(t.id), data: firestoreTx(t) });
+        });
+        (updates || []).forEach(function (u) {
+          if (!u || !u.id || !C.isValidMonthKey(u.billingMonth)) return;
+          ops.push({ t: 'merge', ref: txDoc(u.id), data: { billingMonth: u.billingMonth, updatedAt: Number(u.updatedAt) || Date.now() } });
         });
         if (statement && C.isValidMonthKey(statement.month) && Number(statement.total) > 0) {
           var k = C.stmtKey(statement.month, statement.accountId);
@@ -738,7 +752,7 @@
   }
   function ledgerBodyHtml() {
     var mk = monthKeyNow();
-    var monthList = state.txs.filter(function (t) { return t.date.slice(0, 7) === mk; });
+    var monthList = C.monthTransactions(state.txs, mk);
     var filter = { q: state.ledger.q, accountId: state.ledger.accountId, cls: 'all' };
     var list = C.filterTxs(monthList, filter, state.accounts).sort(C.sortTxsNewestFirst);
     var sum = 0, excl = 0;
@@ -762,7 +776,11 @@
       var isT = (t.isCancel || t.isTransfer || t.cls === 'transfer');
       var cls = isT ? 'transfer' : (t.cls === 'special' ? 'special' : (t.cls === 'business' ? 'business' : 'living'));
       var chip = t.cls === 'transfer' ? (t.isCancel ? '취소' : '이체') : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활'));
-      var sub = (accName[t.accountId] || t.accountId) + (t.note ? ' · ' + t.note : '');
+      var dateYm = (t.date || '').slice(0, 7);
+      var subParts = [accName[t.accountId] || t.accountId];
+      if (t.billingMonth && t.billingMonth !== dateYm) subParts.push(t.date + ' 결제');
+      if (t.note) subParts.push(t.note);
+      var sub = subParts.join(' · ');
       var chipHtml = (t.isCancel || t.isTransfer)
         ? '<span class="cls c-transfer" aria-label="' + chip + '">' + chip + '</span>'
         : '<button type="button" class="cls c-' + cls + '" data-action="cycle-class" data-id="' + esc(t.id) + '" aria-label="분류 ' + chip + ' — 눌러서 바꾸기">' + chip + '</button>';
@@ -846,7 +864,7 @@
 
   function exportCsv() {
     var mk = monthKeyNow();
-    var list = state.txs.filter(function (t) { return t.date.slice(0, 7) === mk; }).sort(C.sortTxsOldestFirst);
+    var list = C.monthTransactions(state.txs, mk).sort(C.sortTxsOldestFirst);
     if (!list.length) { showToast('내보낼 내역이 없어요'); return; }
     downloadText(APP_TITLE + '-' + mk + '.csv', '\uFEFF' + C.buildCSV(list, state.accounts), 'text/csv');
     showToast(list.length + '건을 CSV로 내보냈어요');
@@ -1375,12 +1393,14 @@
     var txs = [];
     sh.rows.forEach(function (r, i) {
       var t = C.sanitizeTx({
-        id: C.genId('t'), date: r.date, accountId: acc.id, merchant: r.merchant, amount: r.amount,
+        id: C.genId('t'), date: r.date, billingMonth: sh.month, accountId: acc.id, merchant: r.merchant, amount: r.amount,
         cls: r.cls, isCancel: !!r.isCancel, isTransfer: !!r.isTransfer, who: 'my', note: r.note || '',
         createdAt: now + i, updatedAt: now + i
       });
       if (t) txs.push(t);
     });
+    // 이미 담아 둔 같은 거래(예: v6에서 담은 43건)는 새로 넣지 않고 귀속 월만 채워 넣습니다.
+    var plan = C.planStatementCommit(state.txs, txs, acc.id, sh.month);
     var parts = sh.month.split('-');
     var mon = parseInt(parts[1], 10);
     state.y = parseInt(parts[0], 10); state.m = mon - 1;
@@ -1388,10 +1408,17 @@
     state.ledger = { q: '', accountId: 'all' };
     state.sheetSeq++;
     state.sheet = null;
-    store.addMany(txs, { month: sh.month, accountId: acc.id, total: sh.total, updatedAt: now, sample: false });
+    store.addMany(plan.add, { month: sh.month, accountId: acc.id, total: sh.total, updatedAt: now, sample: false }, plan.updates);
     renderAll();
     renderSheet();
-    showToast(acc.name + ' ' + txs.length + '건을 ' + mon + '월 결산에 담았어요');
+    if (plan.add.length) {
+      var dupCount = plan.updates.length + plan.unchanged;
+      showToast(acc.name + ' ' + plan.add.length + '건을 ' + mon + '월 결산에 담았어요' + (dupCount ? ' · 중복 ' + dupCount + '건 정리' : ''));
+    } else if (plan.updates.length) {
+      showToast(acc.name + ' 기존 ' + plan.updates.length + '건을 ' + mon + '월 결산으로 옮겼어요');
+    } else {
+      showToast('이미 ' + mon + '월 결산에 담긴 ' + acc.name + ' ' + plan.unchanged + '건이에요');
+    }
   }
   function aiCheckHtml(chk) {
     if (chk.status === 'ok') return '<div class="rs-check ok">✓ 오차 0원 일치</div>';

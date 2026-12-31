@@ -134,6 +134,14 @@
   function monthOf(dateStr) {
     return typeof dateStr === 'string' ? dateStr.slice(0, 7) : '';
   }
+  // 거래의 귀속 월(YYYY-MM): 명세서에서 담은 거래는 billingMonth, 그 외(수동·샘플·기존 거래)는 결제일 date의 월.
+  function txMonth(t) {
+    if (t && typeof t.billingMonth === 'string' && isValidMonthKey(t.billingMonth)) return t.billingMonth;
+    return (t && typeof t.date === 'string') ? t.date.slice(0, 7) : '';
+  }
+  function monthTransactions(txs, month) {
+    return (txs || []).filter(function (t) { return t && txMonth(t) === month; });
+  }
   function prevMonthKey(mk) {
     var y = parseInt(mk.slice(0, 4), 10), m = parseInt(mk.slice(5, 7), 10) - 1;
     m--; if (m < 0) { m = 11; y--; }
@@ -325,11 +333,14 @@
     if (!isFinite(createdAt) || createdAt <= 0) createdAt = Date.now();
     var updatedAt = Number(raw.updatedAt);
     if (!isFinite(updatedAt) || updatedAt <= 0) updatedAt = createdAt;
-    return {
+    var billingMonth = (typeof raw.billingMonth === 'string' && isValidMonthKey(raw.billingMonth)) ? raw.billingMonth : '';
+    var tx = {
       id: id, date: date, accountId: accountId, merchant: merchant, amount: amount,
       cls: cls, isCancel: isCancel, isTransfer: isTransfer, who: who, note: note,
       sample: !!raw.sample, createdAt: Math.round(createdAt), updatedAt: Math.round(updatedAt)
     };
+    if (billingMonth) tx.billingMonth = billingMonth;
+    return tx;
   }
 
   // ---------- 합계 대조 검증 ----------
@@ -397,6 +408,29 @@
     });
   }
 
+  // 명세서를 결산에 담을 때의 중복 정리 계획:
+  //  · 같은 계좌·날짜·상호·금액(·취소) 거래가 이미 있으면 새로 넣지 않습니다.
+  //    귀속 월(billingMonth)이 다르면 기존 거래에 귀속 월만 채워 넣습니다(updates).
+  //  · 기존에 없는 줄은 add로 돌려줍니다.
+  function planStatementCommit(existing, rows, accountId, month) {
+    var buckets = Object.create(null);
+    (existing || []).forEach(function (t) {
+      var k = dupKey(t, accountId);
+      if (!buckets[k]) buckets[k] = [];
+      buckets[k].push(t);
+    });
+    var add = [], updates = [], unchanged = 0;
+    (rows || []).forEach(function (r) {
+      var arr = buckets[dupKey(r, accountId)];
+      if (arr && arr.length) {
+        var old = arr.shift();
+        if (isValidMonthKey(month) && old.billingMonth !== month) updates.push({ id: old.id, billingMonth: month });
+        else unchanged++;
+      } else add.push(r);
+    });
+    return { add: add, updates: updates, unchanged: unchanged };
+  }
+
   // ---------- 결산 ----------
   function stmtKey(month, accountId) {
     return String(month) + '|' + String(accountId);
@@ -434,9 +468,7 @@
 
   // 결산: 총액 − 특별지출 제외 − 현서중기 사업비 = 순 생활비
   function buildSettlement(accounts, txs, statements, month) {
-    var list = (txs || []).filter(function (t) {
-      return t && typeof t.date === 'string' && t.date.slice(0, 7) === month;
-    });
+    var list = monthTransactions(txs, month);
     var accs = (accounts || []).slice();
     var perAccount = [];
     var known = {};
@@ -1157,6 +1189,9 @@
     monthKey: monthKey,
     isValidMonthKey: isValidMonthKey,
     monthOf: monthOf,
+    txMonth: txMonth,
+    monthTransactions: monthTransactions,
+    planStatementCommit: planStatementCommit,
     prevMonthKey: prevMonthKey,
     nextMonthKey: nextMonthKey,
     monthLabelKo: monthLabelKo,
