@@ -334,12 +334,14 @@
     var updatedAt = Number(raw.updatedAt);
     if (!isFinite(updatedAt) || updatedAt <= 0) updatedAt = createdAt;
     var billingMonth = (typeof raw.billingMonth === 'string' && isValidMonthKey(raw.billingMonth)) ? raw.billingMonth : '';
+    var category = normalizeCategory(raw.category);
     var tx = {
       id: id, date: date, accountId: accountId, merchant: merchant, amount: amount,
       cls: cls, isCancel: isCancel, isTransfer: isTransfer, who: who, note: note,
       sample: !!raw.sample, createdAt: Math.round(createdAt), updatedAt: Math.round(updatedAt)
     };
     if (billingMonth) tx.billingMonth = billingMonth;
+    if (category) tx.category = category;
     return tx;
   }
 
@@ -980,6 +982,137 @@
     });
   }
 
+  // ---------- 지출 카테고리 자동 분류 · 묶음 집계 (v8) ----------
+  // 상호·메모의 짧은 키워드로 카테고리를 추정합니다. 사용자가 직접 넣은 t.category(수동 지정)가
+  // 있으면 그것을 먼저 존중합니다. 실제 개인정보·상호·금액은 넣지 않고 일반 키워드만 씁니다.
+  var CATEGORIES = [
+    { id: 'insurance', name: '보험', icon: '🛡️', color: '#60a5fa', keywords: [
+      '보험', '손해보험', '생명보험', '화재', '메리츠', 'db손해', '롯데손해', '삼성화재', '현대해상', 'kb손해'
+    ] },
+    { id: 'car', name: '주유·차량', icon: '⛽', color: '#34d399', keywords: [
+      '주유', '석유', 'gs칼텍스', 'sk에너지', 's-oil', '오일뱅크', '고속도로', '일산대교', '하이패스',
+      '통행료', '후불교통', '주차', '정비', '세차', '타이어', '도로공사', '교통카드', '수리'
+    ] },
+    { id: 'mart', name: '마트·식료품', icon: '🛒', color: '#fbbf24', keywords: [
+      '마트', '식자재', '이마트', '홈플러스', '롯데마트', '코스트코', '하나로', '노브랜드', '편의점',
+      '씨유', 'cu', 'gs25', '세븐일레븐', '이마트24', '정육', '청과', '식료품'
+    ] },
+    { id: 'cafe', name: '카페·식당', icon: '☕', color: '#f472b6', keywords: [
+      '커피', '카페', '메가', '스타벅스', '투썸', '이디야', '컴포즈', '빽다방', '식당', '음식',
+      '치킨', '피자', '베이커리', '파리바게뜨', '분식', '점심', '저녁', '외식', '국밥', '버거'
+    ] },
+    { id: 'shopping', name: '쇼핑·온라인', icon: '🛍️', color: '#c084fc', keywords: [
+      '쿠팡', '네이버', 'ssg', '지마켓', '옥션', '11번가', '무신사', '당근', '다이소', '애플',
+      '이니시스', '올리브영', '쇼핑', '배달의민족', '요기요', '가전', '문구', '하이마트', '컬리'
+    ] },
+    { id: 'telecom', name: '통신·렌탈·구독', icon: '📱', color: '#5b9bff', keywords: [
+      '통신', 'skt', 'sk브로드밴드', 'kt', 'lg유플러스', '알뜰', '렌탈', '쿠쿠', '코웨이', '청호',
+      '넷플릭스', '유튜브', '구독', '아이클라우드', '시큐리티', '인터넷', '휴대폰', '멜론', '티빙'
+    ] },
+    { id: 'care', name: '병원·미용·생활', icon: '🏥', color: '#f87171', keywords: [
+      '병원', '의원', '치과', '한의원', '약국', 'hair', '헤어', '미용', '철물', '세탁', '관리비',
+      '전기', '가스', '수도', '이발', '피부', '안경'
+    ] },
+    { id: 'etc', name: '기타', icon: '📦', color: '#94a3b8', keywords: [] }
+  ];
+  var CATEGORY_MAP = {};
+  var CATEGORY_ALIASES = {};
+  CATEGORIES.forEach(function (c) {
+    CATEGORY_MAP[c.id] = c;
+    CATEGORY_ALIASES[c.id] = c.id;
+    CATEGORY_ALIASES[c.name] = c.id;
+  });
+
+  // '보험'·'주유·차량' 같은 이름이나 id를 카테고리 id로 바꿉니다. 모르는 값이면 ''.
+  function normalizeCategory(v) {
+    var s = String(v == null ? '' : v).trim().toLowerCase();
+    if (!s) return '';
+    if (CATEGORY_ALIASES[s]) return CATEGORY_ALIASES[s];
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      if (s.indexOf(CATEGORIES[i].name) !== -1) return CATEGORIES[i].id;
+    }
+    return '';
+  }
+
+  // 짧은 영문·숫자 키워드(cu·kt·skt 등)는 낱말 경계에서만 맞춥니다 (custom·ktx 오탐 방지).
+  function keywordHit(text, kw) {
+    if (/^[a-z0-9]{1,3}$/.test(kw)) {
+      var i = 0;
+      while ((i = text.indexOf(kw, i)) !== -1) {
+        var before = i > 0 ? text.charAt(i - 1) : '';
+        var after = text.charAt(i + kw.length) || '';
+        if (!/[a-z0-9]/.test(before) && !/[a-z0-9]/.test(after)) return true;
+        i += kw.length;
+      }
+      return false;
+    }
+    return text.indexOf(kw) !== -1;
+  }
+
+  // 상호·메모·(선택)종류 힌트에서 카테고리 id를 추정합니다. 못 찾으면 'etc'.
+  function inferCategory(merchant, memo, kind) {
+    var text = [merchant == null ? '' : merchant, memo == null ? '' : memo, kind == null ? '' : kind]
+      .join(' ').toLowerCase().replace(/\s+/g, ' ').trim();
+    if (!text) return 'etc';
+    for (var i = 0; i < CATEGORIES.length; i++) {
+      var c = CATEGORIES[i];
+      for (var j = 0; j < c.keywords.length; j++) {
+        if (keywordHit(text, c.keywords[j])) return c.id;
+      }
+    }
+    return 'etc';
+  }
+
+  // 거래 하나의 카테고리 id: 수동 t.category 우선, 없으면 키워드 자동 추정.
+  function categoryOfTx(t, kind) {
+    if (!t) return 'etc';
+    var manual = normalizeCategory(t.category);
+    if (manual) return manual;
+    return inferCategory(t.merchant, t.note, kind);
+  }
+
+  // 거래들을 카테고리별로 묶어 금액 큰 순으로 돌려줍니다.
+  //  · 이체 줄(기여 0)은 카테고리 합계에서 빠집니다.
+  //  · 취소·환불 줄은 음수로 해당 카테고리에 반영됩니다.
+  //  · 각 묶음 합계의 합 = 그 카드·계좌의 활성 합계(명세 총액과 0원 일치일 때 카드 총액).
+  function groupByCategory(rows, opts) {
+    opts = opts || {};
+    var kind = opts.kind || '';
+    var buckets = {};
+    (rows || []).forEach(function (t) {
+      if (!t) return;
+      var isTransferRow = !!(t.isTransfer || t.cls === 'transfer') && !t.isCancel;
+      if (isTransferRow) return;
+      var contrib = rowContribution(t);
+      if (!contrib) return;
+      var id = categoryOfTx(t, kind);
+      if (!buckets[id]) buckets[id] = { id: id, total: 0, count: 0, items: [] };
+      buckets[id].total += contrib;
+      buckets[id].count += 1;
+      buckets[id].items.push(t);
+    });
+    var overall = 0;
+    Object.keys(buckets).forEach(function (k) { overall += buckets[k].total; });
+    var list = [];
+    Object.keys(buckets).forEach(function (k) {
+      var b = buckets[k];
+      var meta = CATEGORY_MAP[b.id] || CATEGORY_MAP.etc;
+      var pct = overall > 0 ? Math.round(b.total / overall * 1000) / 10 : 0;
+      list.push({
+        id: b.id, category: meta.name, icon: meta.icon, color: meta.color,
+        label: meta.icon + ' ' + meta.name,
+        total: b.total, count: b.count, pct: pct,
+        items: b.items.slice().sort(sortTxsNewestFirst)
+      });
+    });
+    list.sort(function (a, b) {
+      if (b.total !== a.total) return b.total - a.total;
+      if (b.count !== a.count) return b.count - a.count;
+      return a.id < b.id ? -1 : (a.id > b.id ? 1 : 0);
+    });
+    return list;
+  }
+
   // ---------- CSV / 백업 ----------
   function csvCell(v) {
     var s = String(v == null ? '' : v);
@@ -1234,6 +1367,12 @@
     sortTxsNewestFirst: sortTxsNewestFirst,
     sortTxsOldestFirst: sortTxsOldestFirst,
     filterTxs: filterTxs,
+    CATEGORIES: CATEGORIES,
+    CATEGORY_MAP: CATEGORY_MAP,
+    normalizeCategory: normalizeCategory,
+    inferCategory: inferCategory,
+    categoryOfTx: categoryOfTx,
+    groupByCategory: groupByCategory,
     buildCSV: buildCSV,
     buildBackup: buildBackup,
     parseBackup: parseBackup,

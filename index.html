@@ -317,6 +317,53 @@
   .eactions{display:flex;gap:8px;margin-top:16px;}
   .eactions .btn{flex:1;}
 
+  /* ---------- 카드·계좌 카테고리 시트 (v8) ---------- */
+  .acct-sheet .sheet-grab{margin-bottom:2px;}
+  .acct-h{padding:2px 18px 0;flex:0 0 auto;}
+  .acct-h-top{display:flex;align-items:center;justify-content:space-between;gap:8px;}
+  .acct-h-title{display:flex;align-items:center;gap:7px;min-width:0;font-size:15.5px;font-weight:800;letter-spacing:-.01em;}
+  .acct-h-title .dot{flex:0 0 auto;}
+  .acct-h-name{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+  .acct-h-month{flex:0 0 auto;font-size:12px;font-weight:700;color:var(--muted-2);white-space:nowrap;}
+  .acct-h-sum{display:flex;align-items:center;gap:8px;margin-top:5px;min-width:0;}
+  .acct-h-total{font-size:29px;font-weight:800;letter-spacing:-.03em;line-height:1.15;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .acct-h-total .won{font-size:17px;font-weight:700;margin-left:2px;letter-spacing:-.01em;}
+  .acct-h-sub{margin-top:4px;font-size:12.5px;font-weight:600;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin:11px 18px 0;padding:4px;border-radius:14px;background:var(--card);border:1px solid var(--line);flex:0 0 auto;}
+  .seg-btn{height:36px;border-radius:11px;font-size:13.5px;font-weight:800;color:var(--muted);white-space:nowrap;transition:background .12s ease,color .12s ease;}
+  .seg-btn.on{background:var(--card-2);color:var(--text);}
+  .cat-hint{margin:10px 2px 0;font-size:11.5px;color:var(--muted-2);}
+  .cat-list{margin-top:8px;display:flex;flex-direction:column;gap:7px;}
+  .cat-block{border-radius:15px;background:var(--card);border:1px solid var(--line);overflow:hidden;}
+  .cat-block.is-open{border-color:var(--line-2);}
+  .cat-row{display:flex;align-items:center;gap:10px;width:100%;padding:11px 11px 11px 12px;text-align:left;}
+  .cat-row:active{background:var(--card-2);}
+  .cat-ico{width:34px;height:34px;border-radius:11px;flex:0 0 auto;display:grid;place-items:center;font-size:16px;background:var(--card-2);border:1px solid var(--line-2);}
+  .cat-mid{flex:1;min-width:0;display:block;}
+  .cat-line{display:flex;align-items:baseline;justify-content:space-between;gap:8px;}
+  .cat-name{font-size:14.5px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
+  .cat-amt{flex:0 0 auto;font-size:14.5px;font-weight:800;font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .cat-line2{display:flex;align-items:center;gap:7px;margin-top:6px;}
+  .cat-bar{flex:1;min-width:0;height:5px;border-radius:999px;background:#1b2230;overflow:hidden;}
+  .cat-bar i{display:block;height:100%;border-radius:999px;background:var(--blue);}
+  .cat-pct{flex:0 0 auto;font-size:11.5px;font-weight:800;color:var(--blue-2);font-variant-numeric:tabular-nums;white-space:nowrap;}
+  .cat-cnt{flex:0 0 auto;font-size:11.5px;font-weight:700;color:var(--muted-2);white-space:nowrap;}
+  .cat-chev{flex:0 0 auto;width:14px;text-align:center;font-size:10px;color:var(--muted-2);}
+  .cat-items{padding:10px 10px 10px;display:flex;flex-direction:column;gap:6px;border-top:1px solid var(--line);}
+  .cat-note{margin:10px 2px 4px;font-size:11.5px;color:var(--muted-2);line-height:1.5;}
+  .acct-all{display:flex;flex-direction:column;}
+  .acct-all .lrow:first-child{margin-top:10px;}
+  .lrow.srow{margin-top:0;padding:9px 8px 9px 12px;border-radius:13px;}
+  .cat-items .lrow.srow{background:var(--bg-2);}
+  .acct-all .lrow.srow{margin-top:8px;}
+  .srow-main{width:100%;}
+  .srow-top{align-items:center !important;}
+  .srow-top .lr-mer{flex:1;min-width:0;}
+  .srow-top .cls{height:25px;padding:0 8px;font-size:10.5px;display:inline-flex;align-items:center;flex:0 0 auto;}
+  .acct-foot{padding-top:4px;display:flex;flex-direction:column;gap:4px;}
+  .acct-foot .link-btn{display:block;width:100%;text-align:center;padding:8px 6px;}
+  .acct-foot .btn{height:44px;}
+
   /* ---------- 하단 탭 바 (3개) ---------- */
   .tabbar{
     position:fixed;left:0;right:0;bottom:0;z-index:60;

@@ -1,5 +1,6 @@
-/* 우리집 가계부 v7 — 파일만 올리면 알아서 척척척
+/* 우리집 가계부 v8 — 파일만 올리면 알아서 척척척
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
+ * v8: 홈 카드·계좌 행을 누르면 카테고리별 묶음 바텀시트 (카테고리별 / 전체)
  * 순수 계산·파서·검증은 core.js(window.FL_CORE)에 있습니다.
  */
 (function () {
@@ -15,7 +16,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '7.0.0';
+  var APP_VERSION = '8.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -407,6 +408,7 @@
       createdAt: t.createdAt, updatedAt: t.updatedAt
     };
     if (t.billingMonth && C.isValidMonthKey(t.billingMonth)) out.billingMonth = t.billingMonth;
+    if (t.category && C.normalizeCategory(t.category)) out.category = t.category;
     return out;
   }
   function firebaseWriteError(err) {
@@ -619,6 +621,8 @@
   function onStoreChange() {
     refreshFromStore();
     renderAll();
+    // 카드·계좌 카테고리 시트가 열려 있으면 분류 변경·동기화를 시트에도 즉시 반영
+    if (state.sheet && state.sheet.kind === 'acct') renderSheet({ keepScroll: true });
   }
   function refreshFromStore() {
     if (!store) return;
@@ -686,12 +690,14 @@
   }
 
   // ═══════════════ 6. 홈(결산) ═══════════════
+  function acctBadgeHtml(a) {
+    if (a.badge === 'ok') return '<span class="pill ok">✓</span>';
+    if (a.badge === 'diff') return '<span class="pill diff">차이 ' + esc(C.fmtSignedWon(a.diff)) + '</span>';
+    return '<span class="pill none">명세 없음</span>';
+  }
   function acctRowHtml(a) {
-    var badge;
-    if (a.badge === 'ok') badge = '<span class="pill ok">✓</span>';
-    else if (a.badge === 'diff') badge = '<span class="pill diff">차이 ' + esc(C.fmtSignedWon(a.diff)) + '</span>';
-    else badge = '<span class="pill none">명세 없음</span>';
-    return '<button type="button" class="acct-row" data-action="open-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name + ' ' + C.fmtWon(a.living) + ' 내역 보기') + '">' +
+    var badge = acctBadgeHtml(a);
+    return '<button type="button" class="acct-row" data-action="open-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name + ' ' + C.fmtWon(a.living) + ' 카테고리별로 보기') + '">' +
       '<span class="acct-left"><i class="dot" style="background:' + esc(a.color) + '"></i><span class="acct-name">' + esc(a.name) + '</span></span>' +
       '<span class="acct-right"><span class="acct-amt">' + C.fmtWon(a.living) + '</span>' + badge + '</span></button>';
   }
@@ -740,6 +746,116 @@
     store.setConfirm(mk, who, at);
     if (at > 0) showToast(label + ' 확인 완료');
     else showToast(label + ' 확인을 취소했어요');
+  }
+
+  // ═══════════════ 6-2. 카드·계좌 카테고리 시트 (v8) ═══════════════
+  function openAcctSheet(accId) {
+    if (!accId) return;
+    showSheet({ kind: 'acct', accountId: String(accId), month: monthKeyNow(), view: 'cat', open: {} });
+  }
+  function fmtPctText(p) {
+    var v = Math.round((Number(p) || 0) * 10) / 10;
+    return (v % 1 === 0 ? String(v) : v.toFixed(1)) + '%';
+  }
+  // 시트 안 거래 줄: 누르면 분류(생활 → 제외 → 사업) 순환. 취소·이체 줄은 고정.
+  function acctTxRowHtml(t) {
+    var isT = !!(t.isCancel || t.isTransfer || t.cls === 'transfer');
+    var cls = isT ? 'transfer' : (t.cls === 'special' ? 'special' : (t.cls === 'business' ? 'business' : 'living'));
+    var chip = t.cls === 'transfer' ? (t.isCancel ? '취소' : '이체') : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활'));
+    var dateTxt = (t.date || '').slice(5).replace('-', '.');
+    var subParts = [];
+    if (t.billingMonth && t.billingMonth !== (t.date || '').slice(0, 7)) subParts.push(t.date + ' 결제');
+    if (t.note) subParts.push(t.note);
+    var sub = subParts.join(' · ');
+    var inner = '<span class="lrow-top srow-top">' +
+        '<span class="lr-date">' + esc(dateTxt) + '</span>' +
+        '<span class="lr-mer">' + esc(t.merchant) + '</span>' +
+        '<span class="lr-amt' + (t.isCancel ? ' cancel' : '') + '">' + C.fmtWon(t.amount) + '</span>' +
+        '<span class="cls c-' + cls + '">' + chip + '</span>' +
+      '</span>' +
+      (sub ? '<span class="lr-sub">' + esc(sub) + '</span>' : '');
+    if (isT) {
+      return '<div class="lrow srow"><div class="lrow-main srow-main">' + inner + '</div></div>';
+    }
+    return '<div class="lrow srow"><button type="button" class="lrow-main srow-main" data-action="cycle-class" data-id="' + esc(t.id) +
+      '" aria-label="' + esc(t.merchant + ' ' + C.fmtWon(t.amount) + ' ' + chip + ' — 눌러서 분류 바꾸기') + '">' + inner + '</button></div>';
+  }
+  function catBlockHtml(g, open) {
+    var width = Math.max(2, Math.min(100, Number(g.pct) || 0));
+    var items = open
+      ? '<div class="cat-items">' + g.items.map(acctTxRowHtml).join('') + '</div>'
+      : '';
+    return '<div class="cat-block' + (open ? ' is-open' : '') + '">' +
+      '<button type="button" class="cat-row" data-action="acct-toggle-cat" data-cat="' + esc(g.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+        '<span class="cat-ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
+        '<span class="cat-mid">' +
+          '<span class="cat-line"><span class="cat-name">' + esc(g.category) + '</span>' +
+          '<span class="cat-amt">' + esc(C.fmtWon(g.total)) + '</span></span>' +
+          '<span class="cat-line2"><span class="cat-bar"><i style="width:' + width + '%"></i></span>' +
+          '<span class="cat-pct">' + esc(fmtPctText(g.pct)) + '</span>' +
+          '<span class="cat-cnt">' + g.count + '건</span></span>' +
+        '</span>' +
+        '<span class="cat-chev" aria-hidden="true">' + (open ? '▴' : '▾') + '</span>' +
+      '</button>' + items + '</div>';
+  }
+  function acctSheetHtml(sh) {
+    var mk = sh.month || monthKeyNow();
+    var s = C.buildSettlement(state.accounts, state.txs, state.statements, mk);
+    var a = null;
+    s.perAccount.forEach(function (x) { if (x.id === sh.accountId) a = x; });
+    if (!a) {
+      return '<div class="sheet acct-sheet" role="dialog" aria-modal="true" aria-label="카드·계좌 내역">' +
+        '<div class="sheet-grab"></div>' +
+        '<div class="mini-wrap"><div class="mini-ico" aria-hidden="true">🧾</div>' +
+        '<div class="mini-title">이 카드·계좌의 내역이 없어요</div>' +
+        '<div class="mini-actions"><button type="button" class="btn primary block big" data-action="acct-close">닫기</button></div></div></div>';
+    }
+    var acc = C.findAccount(state.accounts, sh.accountId);
+    var accKind = acc ? acc.kind : '';
+    var rows = C.monthTransactions(state.txs, mk).filter(function (t) { return t.accountId === sh.accountId; })
+      .sort(C.sortTxsNewestFirst);
+    var view = sh.view === 'all' ? 'all' : 'cat';
+    var groups = C.groupByCategory(rows, { kind: accKind });
+    var openMap = sh.open || {};
+    var subParts = ['총 ' + a.count + '건', '순 생활비 ' + C.fmtWon(a.living)];
+    if (a.excluded) subParts.push('제외 ' + C.fmtWon(a.excluded));
+    var transferCount = rows.filter(function (t) { return !t.isCancel && (t.isTransfer || t.cls === 'transfer'); }).length;
+
+    var body;
+    if (!rows.length) {
+      body = '<div class="empty">이 달에는 거래가 없어요.</div>';
+    } else if (view === 'all') {
+      body = '<div class="acct-all">' + rows.map(acctTxRowHtml).join('') + '</div>';
+    } else if (!groups.length) {
+      body = '<div class="empty">이체 줄만 있어요.<br>전체 탭에서 볼 수 있어요.</div>';
+    } else {
+      body = '<div class="cat-hint">큰 금액 순 · 줄을 톡 누르면 생활 → 제외 → 사업</div>' +
+        '<div class="cat-list">' + groups.map(function (g) { return catBlockHtml(g, !!openMap[g.id]); }).join('') + '</div>' +
+        (transferCount > 0 ? '<div class="cat-note">이체 ' + transferCount + '건은 빼고 묶었어요 · 전체 탭에서 볼 수 있어요</div>' : '');
+    }
+
+    return '<div class="sheet acct-sheet" role="dialog" aria-modal="true" aria-label="' + esc(a.name + ' 카테고리별 내역') + '">' +
+      '<div class="sheet-grab"></div>' +
+      '<div class="acct-h">' +
+        '<div class="acct-h-top">' +
+          '<div class="acct-h-title"><i class="dot" style="background:' + esc(a.color) + '"></i>' +
+            '<span class="acct-h-name">' + esc(a.name) + '</span>' +
+            '<span class="acct-h-month">' + esc(C.monthLabelKo(mk)) + '</span></div>' +
+          '<button type="button" class="sheet-x" data-action="acct-close" aria-label="닫기">✕</button>' +
+        '</div>' +
+        '<div class="acct-h-sum"><span class="acct-h-total" id="acctTotal">' + C.fmtNum(a.total) + '<span class="won">원</span></span>' + acctBadgeHtml(a) + '</div>' +
+        '<div class="acct-h-sub" id="acctSub">' + esc(subParts.join(' · ')) + '</div>' +
+      '</div>' +
+      '<div class="seg" role="tablist" aria-label="보기 방식">' +
+        '<button type="button" role="tab" class="seg-btn' + (view === 'cat' ? ' on' : '') + '" aria-selected="' + (view === 'cat') + '" data-action="acct-view" data-view="cat">카테고리별</button>' +
+        '<button type="button" role="tab" class="seg-btn' + (view === 'all' ? ' on' : '') + '" aria-selected="' + (view === 'all') + '" data-action="acct-view" data-view="all">전체</button>' +
+      '</div>' +
+      '<div class="sheet-scroll" id="sheetScroll">' + body + '</div>' +
+      '<div class="sheet-foot acct-foot">' +
+        '<button type="button" class="link-btn" data-action="acct-open-ledger">내역 탭에서 자세히 보기 ›</button>' +
+        '<button type="button" class="btn soft block" data-action="acct-close">닫기</button>' +
+      '</div>' +
+      '</div>';
   }
 
   // ═══════════════ 7. 내역 탭 ═══════════════
@@ -1595,7 +1711,8 @@
       return;
     }
     root.innerHTML = '<div class="backdrop" id="sheetBackdrop">' +
-      (state.sheet.kind === 'tx' ? txSheetHtml(state.sheet) : aiSheetHtml(state.sheet)) + '</div>';
+      (state.sheet.kind === 'tx' ? txSheetHtml(state.sheet)
+        : (state.sheet.kind === 'acct' ? acctSheetHtml(state.sheet) : aiSheetHtml(state.sheet))) + '</div>';
     if (opts.keepScroll) { var sc2 = document.getElementById('sheetScroll'); if (sc2) sc2.scrollTop = prevScroll; }
     syncModalClass();
   }
@@ -1713,10 +1830,35 @@
       case 'next-month': shiftMonth(1); break;
       case 'today-month': goToday(); break;
       case 'open-acct':
-        state.ledger.accountId = el.getAttribute('data-id');
+        openAcctSheet(el.getAttribute('data-id'));
+        break;
+      case 'acct-close': closeSheet(); break;
+      case 'acct-view': {
+        var shA = state.sheet;
+        if (!shA || shA.kind !== 'acct') break;
+        var vw = el.getAttribute('data-view');
+        if (vw === 'cat' || vw === 'all') shA.view = vw;
+        renderSheet();
+        break;
+      }
+      case 'acct-toggle-cat': {
+        var shB = state.sheet;
+        if (!shB || shB.kind !== 'acct') break;
+        var catId = el.getAttribute('data-cat');
+        shB.open = shB.open || {};
+        shB.open[catId] = !shB.open[catId];
+        renderSheet({ keepScroll: true });
+        break;
+      }
+      case 'acct-open-ledger': {
+        var shC = state.sheet;
+        if (!shC || shC.kind !== 'acct') break;
+        state.ledger.accountId = shC.accountId;
         state.ledger.q = '';
+        closeSheet();
         setTab('ledger');
         break;
+      }
       case 'clear-account':
         state.ledger.accountId = 'all';
         renderAll();
