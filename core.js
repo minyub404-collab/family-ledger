@@ -992,6 +992,7 @@
   // v10: 배달앱(쿠팡이츠·배달의민족·요기요 등)은 쇼핑·온라인보다 앞에 두어 '🛵 배달음식'으로 분리.
   //      쇼핑·온라인의 '쿠팡' 키워드보다 '쿠팡이츠'가 먼저 걸리도록 배달음식을 쇼핑 앞에 둡니다.
   // v11: 보험에 db손·롯데손·현대해·삼성화·한화손·kb손, 통신에 skb·lg헬로·스카이라이프 추가.
+  // v16: '스마트출금'·'스마트이체' 안의 '마트'가 '마트·식료품'으로 오탐되던 문제 수정(inferCategory에서 '스마트…'를 잠시 빼고 매칭).
   var CATEGORIES = [
     { id: 'insurance', name: '보험', icon: '🛡️', color: '#60a5fa', keywords: [
       '보험', '손해보험', '생명보험', '화재', '메리츠', 'db손해', 'db손', '롯데손해', '롯데손', '삼성화재', '삼성화',
@@ -1066,14 +1067,18 @@
   }
 
   // 상호·메모·(선택)종류 힌트에서 카테고리 id를 추정합니다. 못 찾으면 'etc'.
+  // v16: '스마트출금'·'스마트이체'의 '마트'가 '마트·식료품'으로 잘못 잡히지 않도록
+  //      키워드 매칭 전에 '스마트출금|스마트이체|스마트'를 뺀 텍스트로 봅니다.
+  //      (예: '스마트출금 김민엽' → 기타, '스마트출금 이마트' → 마트·식료품)
   function inferCategory(merchant, memo, kind) {
     var text = [merchant == null ? '' : merchant, memo == null ? '' : memo, kind == null ? '' : kind]
       .join(' ').toLowerCase().replace(/\s+/g, ' ').trim();
     if (!text) return 'etc';
+    var matchText = text.replace(/스마트출금|스마트이체|스마트/g, ' ');
     for (var i = 0; i < CATEGORIES.length; i++) {
       var c = CATEGORIES[i];
       for (var j = 0; j < c.keywords.length; j++) {
-        if (keywordHit(text, c.keywords[j])) return c.id;
+        if (keywordHit(matchText, c.keywords[j])) return c.id;
       }
     }
     return 'etc';

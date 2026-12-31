@@ -1,6 +1,8 @@
-# MYS가계부 v15 (family-ledger)
+# MYS가계부 v16 (family-ledger)
 
 부부 2인 전용 **월말 결산 가계부 PWA**입니다. 단일 정적 사이트(HTML/CSS/JS)라 GitHub Pages에 그대로 올릴 수 있고, 아이폰 Safari에서 **공유 → 홈 화면에 추가**로 앱처럼 열 수 있습니다.
+
+**v16 한 줄 요약: `스마트출금`의 `스마트` 안에 `'마트'`가 들어 있어 카테고리가 `마트·식료품`으로 잘못 잡히던 오탐을 수정 — `inferCategory()`가 키워드 매칭 전에 `스마트출금|스마트이체|스마트`를 뺀 텍스트로 분류합니다(`스마트출금 김민엽` → `기타`, `스마트출금 이마트`·`합정마트`·`마천시장식자재마트`·`이마트` → `마트·식료품`). + 카드·계좌 바텀시트 헤더의 `국민은행 ✎ 2026년 12월`에서 이름이 `국민...`으로 잘리던 문제 수정 — `.acct-h-title`에 `flex:1 1 auto`를 넣어 `.acct-h-rename`의 `max-width:100%` 순환 계산 때문에 제목 폭이 193px로 줄던 원인을 없앴고(390px에서 버튼 전체 199px), 날짜 `.acct-h-month`는 `flex-shrink:0`·12px 고정이라 긴 이름만 말줄임. `sw.js` `family-ledger-v16`, 전 파일 `?v=16`, `APP_VERSION = 16.0.0`.
 
 **v15 한 줄 요약: 홈의 카드·계좌 행을 **왼쪽으로 쓱 밀면** 뒤에서 빨간 **`삭제`** 버튼(80px, `#ef4444`)이 나오는 iOS 스타일 스와이프 삭제를 추가 — 손가락을 따라 최대 -80px 부드럽게 이동하고 35px 이상 밀고 떼면 열림 고정(아니면 0px 복귀), 세로 스크롤(`|dy|>|dx|`)과는 충돌하지 않게 방향 판정(`touch-action: pan-y`), 다른 행을 밀거나 탭하면 열린 행은 먼저 닫힘, 열린 행 본체를 탭하면 시트 대신 스와이프 닫힘, 오른쪽으로 밀면 닫힘. `삭제` 버튼을 누르면 v14와 같은 `{계좌명} · {M}월 내역 삭제` 확인 다이얼로그 → `[삭제]`로 그 계좌의 이번 달 거래·기준 명세를 즉시 삭제하고 홈 합계 갱신(시트 안의 기존 `이번 달 내역 삭제` 버튼도 유지). **+ 이체 자동 분류 되살리기**: 취소·환불(`isCancel`)만 분류 고정으로 남기고, `이체`로 자동 분류된 줄(`isTransfer`, 예: 하나은행 대출이자)은 카드·계좌 시트(`카테고리별`/`전체`)와 `내역` 탭 어디서든 탭하면 `생활`로 전환(`cls: 'living'`, `isTransfer: false`)되어 순 생활비·카드 총액·하나은행 합계가 즉시 재계산되고, 이후 생활 → 제외 → 사업 → 생활 순환도 그대로 동작. `sw.js` `family-ledger-v15`, 전 파일 `?v=15`, `APP_VERSION = 15.0.0`.
 
@@ -22,7 +24,7 @@
 - **설정 탭 카드 3개**: ① Gemini API 키(`✓ 연결됨 (자동 인식 중)` 배지, 키 변경/삭제, 모델·보안·발급 안내는 접기) ② 계좌·카드 & 하나은행 실적(접기) ③ 공유·백업(Firebase 상태 한 줄, JSON 백업/복원, CSV, 샘플, 초기화, CSV 붙여넣기는 접기)
 - **기존 데이터 그대로 호환**: localStorage 키(`family_ledger_*_v2`)와 Firestore 경로·스키마(`entries`·`statements`·`confirms`·`meta/settings`) 동일. 이미 저장한 Gemini 키(`family_ledger_gemini_key_v2` / `geminiApiKey`)를 그대로 읽습니다
 - **모드**: `config.js`의 `firebaseConfig`가 비어 있으면 `로컬 저장 모드`(localStorage), 채우면 `실시간 부부 공유 모드`(Firestore)
-- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v15`)
+- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v16`)
 
 ## 파일 구성
 
@@ -32,7 +34,7 @@
 | `config.js` | 공개 설정 (Firebase 설정, 가족 코드 해시, 앱 이름). **비밀번호 원문·API 키·개인정보 금지** |
 | `core.js` | DOM 없는 순수 로직 (합계 대조 검증, 중복·취소·이체 감지, 결산 계산, v8 자동 카테고리 분류 `inferCategory`·묶음 집계 `groupByCategory`, CSV 파서, Gemini JSON 정규화, v4 자동 판별 `guessIssuer`·`guessMonth`·`matchAccount`·`normalizeAiV4`, 백업, 가상 샘플 데이터) |
 | `app.js` | 3개 탭(홈·내역·설정) 렌더링, v8 카드·계좌 카테고리 시트, 잠금, 로컬/Firestore 저장소, 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기 |
-| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v15'`) |
+| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v16'`) |
 | `logos/*.svg` | v12 카드·은행 실제 로고 타일 11종 (48×48 라운드 타일 SVG, 로컬 번들) |
 | `manifest.json` | PWA 매니페스트 |
 | `icon-180.png` / `icon-192.png` / `icon-512.png` | 홈 화면 아이콘 (v13: 흰 바탕 + 하트) |

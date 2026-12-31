@@ -1,4 +1,5 @@
-/* MYS가계부 v15 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v16 — 파일만 올리면 알아서 척척척
+ * v16: '스마트출금'의 '마트' 오탐 수정(core.js inferCategory) · 카드·계좌 시트 헤더 '국민은행 ✎ 2026년 12월' 말줄임 수정(.acct-h-title flex:1 1 auto) · 캐시 family-ledger-v16
  * v15: 홈 카드·계좌 행 iOS 스타일 스와이프 삭제(왼쪽으로 쓱 → 빨간 '삭제' 버튼 → 확인 다이얼로그 → 이번 달 내역 삭제) · 이체 자동 분류 줄을 탭하면 생활로 되살리기(취소·환불만 고정) · 캐시 family-ledger-v15
  * v14: 카드·계좌 바텀시트 하단 '이번 달 내역 삭제' 원탭 버튼(확인 다이얼로그 → 해당 계좌·귀속 월 거래·기준 명세 삭제) · 잠금 화면 입장 버튼 타원 CSS 충돌 수정 · 캐시 family-ledger-v14
  * v13: 앱 이름 MYS가계부 · 흰 바탕 하트 앱 아이콘(icon-180/192/512.png, favicon.svg) · 헤더·잠금 화면 하트 로고 · 캐시 family-ledger-v13
@@ -26,7 +27,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '15.0.0';
+  var APP_VERSION = '16.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -730,7 +731,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '15';
+  var LOGO_VER = '16';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
