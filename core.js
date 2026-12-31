@@ -701,6 +701,228 @@
     return { ok: true, statementTotal: st, rows: rows, skipped: skipped, error: '' };
   }
 
+  // ---------- v4 자동 판별: 발급사 · 귀속 월 · 계좌 매칭 ----------
+  // 문서 제목·파일명에서 카드사/은행을 찾아 짧은 한국어 이름으로 돌려줍니다.
+  var ISSUER_HINTS = [
+    [/현대|hyundai/i, '현대카드'],
+    [/삼성|samsung/i, '삼성카드'],
+    [/국민은행/, '국민은행'],
+    [/국민|kb\s*국민|kb국민/i, '국민카드'],
+    [/신한|shinhan/i, '신한카드'],
+    [/하나카드|하나\s*카드/i, '하나카드'],
+    [/하나|hana/i, '하나은행'],
+    [/우리카드/i, '우리카드'],
+    [/우리|woori/i, '우리은행'],
+    [/농협|nh\s*카드|nh농협|nh/i, 'NH농협카드'],
+    [/롯데|lotte/i, '롯데카드'],
+    [/비씨|bc\s*카드|bc카드|(?:^|[^a-z])bc(?:[^a-z]|$)/i, 'BC카드'],
+    [/카카오|kakao/i, '카카오뱅크'],
+    [/케이뱅크|k뱅크|k\s*bank|kbank/i, 'K뱅크'],
+    [/토스|toss/i, '토스뱅크'],
+    [/아이엠|im뱅크|i\s*m\s*뱅크/i, '아이엠뱅크'],
+    [/씨티|citi/i, '씨티카드'],
+    [/광주/, '광주은행'],
+    [/전북/, '전북은행'],
+    [/부산/, '부산은행'],
+    [/경남/, '경남은행'],
+    [/제주/, '제주은행'],
+    [/수협/, '수협은행'],
+    [/우체국/, '우체국']
+  ];
+
+  function guessIssuer(text) {
+    var s = String(text == null ? '' : text);
+    if (!s.trim()) return '';
+    for (var i = 0; i < ISSUER_HINTS.length; i++) {
+      if (ISSUER_HINTS[i][0].test(s)) return ISSUER_HINTS[i][1];
+    }
+    return '';
+  }
+
+  // 텍스트(파일명·문서 제목·AI 값)에서 귀속 월(YYYY-MM)을 찾아냅니다.
+  function guessMonth(text, opts) {
+    opts = opts || {};
+    var s = String(text == null ? '' : text);
+    if (!s) return '';
+    var m;
+    // 2026년 12월 / 2026.12 / 2026-12 / 2026/12 / 2026_12
+    m = s.match(/(20\d{2})\s*[년.\-\/_]\s*(0?[1-9]|1[0-2])(?![0-9])/);
+    if (m) return m[1] + '-' + pad2(parseInt(m[2], 10));
+    // 202612 (6자리, 앞뒤로 숫자가 붙지 않은 경우만)
+    m = s.match(/(?:^|[^0-9])(20\d{2})(0[1-9]|1[0-2])(?:[^0-9]|$)/);
+    if (m) return m[1] + '-' + m[2];
+    // 연도 없이 "12월" / "12월분"
+    m = s.match(/(0?[1-9]|1[0-2])\s*월\s*분?/);
+    if (m) {
+      var y0 = parseInt(opts.year, 10);
+      if (!isFinite(y0)) y0 = new Date().getFullYear();
+      return y0 + '-' + pad2(parseInt(m[1], 10));
+    }
+    return '';
+  }
+
+  function normalizeMonthKey(v, opts) {
+    if (v == null) return '';
+    var s = String(v).trim();
+    if (isValidMonthKey(s)) return s;
+    return guessMonth(s, opts);
+  }
+
+  function issuerToken(s) {
+    var t = String(s == null ? '' : s).toLowerCase().replace(/\s+/g, '').replace(/[()\[\]{}·.\-_\/]/g, '');
+    t = t.replace(/카드$/, '').replace(/은행$/, '');
+    if (t === 'kb국민' || t === 'kb' || t === '국민') return '국민';
+    if (t === 'nh농협' || t === '농협' || t === 'nh') return '농협';
+    if (t === 'k' || t === 'kbank' || t === 'k뱅크' || t === '케이뱅크' || t === '케이') return 'k뱅크';
+    if (t === 'im' || t === '아이엠' || t === 'im뱅크' || t === '아이엠뱅크') return '아이엠뱅크';
+    if (t === 'bc' || t === '비씨') return 'bc';
+    return t;
+  }
+  // 발급사 이름과 가장 비슷한 기존 계좌·카드를 찾습니다. 없으면 null.
+  function matchAccount(accounts, issuer) {
+    var it = issuerToken(issuer);
+    if (!it) return null;
+    var list = Array.isArray(accounts) ? accounts : [];
+    var i, a, at;
+    for (i = 0; i < list.length; i++) {
+      a = list[i]; if (!a) continue;
+      at = issuerToken(a.name);
+      if (at && at === it) return a;
+    }
+    for (i = 0; i < list.length; i++) {
+      a = list[i]; if (!a) continue;
+      at = issuerToken(a.name);
+      if (!at) continue;
+      if (at.length >= 2 && it.length >= 2 && (at.indexOf(it) !== -1 || it.indexOf(at) !== -1)) return a;
+    }
+    return null;
+  }
+  function accountKindForIssuer(name) {
+    var s = String(name == null ? '' : name);
+    if (/카드/.test(s)) return 'card';
+    if (/은행|뱅크|뱅|kbank/i.test(s)) return 'bank';
+    return 'etc';
+  }
+  var ISSUER_IDS = [
+    [/현대/, 'hyundai'], [/삼성/, 'samsung'], [/국민/, 'kb'], [/신한/, 'shinhan'],
+    [/하나/, 'hana'], [/우리/, 'woori'], [/농협/, 'nh'], [/롯데/, 'lotte'],
+    [/비씨|bc/i, 'bc'], [/카카오/, 'kakao'], [/케이뱅크|k뱅크|kbank/i, 'kbank'],
+    [/토스/, 'toss'], [/아이엠|im뱅크/i, 'im'], [/씨티|citi/i, 'citi'],
+    [/광주/, 'gj'], [/전북/, 'jb'], [/부산/, 'busan'], [/경남/, 'gn'], [/제주/, 'jeju']
+  ];
+  function suggestAccountId(name, existingAccounts) {
+    var s = String(name == null ? '' : name);
+    var base = '';
+    for (var i = 0; i < ISSUER_IDS.length; i++) {
+      if (ISSUER_IDS[i][0].test(s)) { base = ISSUER_IDS[i][1]; break; }
+    }
+    if (!base) base = 'acc' + Math.random().toString(36).slice(2, 7);
+    var used = {};
+    (existingAccounts || []).forEach(function (a) { if (a && a.id) used[a.id] = true; });
+    var id = base, n = 2;
+    while (used[id]) { id = base + n; n++; }
+    return id;
+  }
+  // 내역 화면 1탭 분류 전환: 생활 → 특별제외 → 사업 → 생활
+  function nextClass(cls) {
+    if (cls === 'special') return 'business';
+    if (cls === 'business') return 'living';
+    return 'special';
+  }
+  function normalizeIssuerText(v) {
+    return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ')
+      .replace(/^[\s:·\-]+|[\s:·\-]+$/g, '').slice(0, 24);
+  }
+
+  // v4 Gemini 응답 정규화: issuer · statementMonth · statementTotal · transactions
+  // opts: { filename, textHint, year, defaultMonth }
+  function normalizeAiV4(raw, opts) {
+    opts = opts || {};
+    function fail(msg) {
+      return { ok: false, error: msg, issuer: '', statementMonth: '', statementTotal: null, rows: [], skipped: 0 };
+    }
+    var data = raw;
+    if (typeof raw === 'string') {
+      var s = raw.replace(/^\uFEFF/, '').trim();
+      s = s.replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '');
+      var a = s.indexOf('{'), b = s.lastIndexOf('}');
+      if (a === -1 || b === -1 || b <= a) return fail('JSON을 찾지 못했어요');
+      try { data = JSON.parse(s.slice(a, b + 1)); }
+      catch (e) { return fail('JSON 형식이 아니에요'); }
+    }
+    if (!data || typeof data !== 'object') return fail('응답이 비어 있어요');
+
+    var fileHint = [opts.filename || '', opts.textHint || ''].join(' ');
+    var yearOpt = parseInt(opts.year, 10);
+    if (!isFinite(yearOpt)) yearOpt = new Date().getFullYear();
+
+    // 1) 발급사
+    var issuerRaw = data.issuer != null ? data.issuer
+      : (data.card != null ? data.card : (data.provider != null ? data.provider : (data.company != null ? data.company : '')));
+    var issuer = normalizeIssuerText(issuerRaw);
+    var g1 = guessIssuer(issuer);
+    if (g1) issuer = g1;
+    if (!issuer) issuer = guessIssuer(fileHint);
+
+    // 2) 귀속 월
+    var monthRaw = data.statementMonth != null ? data.statementMonth
+      : (data.statement_month != null ? data.statement_month : (data.month != null ? data.month : ''));
+    var month = normalizeMonthKey(monthRaw, { year: yearOpt });
+    if (!month) month = guessMonth(fileHint, { year: yearOpt });
+    if (!month) month = guessMonth(String(monthRaw || ''), { year: yearOpt });
+    if (!month && isValidMonthKey(opts.defaultMonth)) month = opts.defaultMonth;
+
+    // 3) 기준 총액
+    var stRaw = data.statementTotal != null ? data.statementTotal
+      : (data.statement_total != null ? data.statement_total : (data.total != null ? data.total : (data.grandTotal != null ? data.grandTotal : null)));
+    var st = null;
+    if (stRaw != null) {
+      var stTok = parseAmountToken(String(stRaw));
+      if (stTok) st = stTok.amount;
+      else {
+        var stNum = Math.round(Number(String(stRaw).replace(/[^0-9]/g, '')));
+        if (isFinite(stNum) && stNum > 0) st = Math.min(stNum, MAX_AMOUNT);
+      }
+    }
+
+    // 4) 거래 줄
+    var list = Array.isArray(data.transactions) ? data.transactions
+      : (Array.isArray(data.items) ? data.items : []);
+    var stYear = month ? parseInt(month.slice(0, 4), 10) : yearOpt;
+    var stMon = month ? parseInt(month.slice(5, 7), 10) : 0;
+    var dateOpts = { year: stYear };
+    var rows = [], skipped = 0;
+    list.forEach(function (item) {
+      if (!item || typeof item !== 'object') { skipped++; return; }
+      var rawDate = String(item.date == null ? '' : item.date).trim();
+      var dateStr = parseDateText(rawDate, dateOpts);
+      if (!dateStr) { skipped++; return; }
+      // 연도 없는 날짜가 청구월보다 뒤 달이면 전년도 이용분으로 봅니다 (예: 1월 청구서의 12.24)
+      if (stMon && !/^\d{4}/.test(rawDate)) {
+        var dm = parseInt(dateStr.slice(5, 7), 10);
+        if (dm > stMon) {
+          var back = (stYear - 1) + dateStr.slice(4);
+          if (isValidYMD(back)) dateStr = back;
+        }
+      }
+      var amtTok = parseAmountToken(String(item.amount == null ? '' : item.amount));
+      var amt = amtTok ? amtTok.amount : 0;
+      if (!amt) { skipped++; return; }
+      var merchant = String(item.merchant || item.name || item.store || '').replace(/\s+/g, ' ').trim() || '(상호 없음)';
+      var note = String(item.note || item.memo || '').replace(/[\r\n]+/g, ' ').trim().slice(0, 80);
+      var isCancel = !!item.isCancel || !!item.is_cancel || !!item.cancel || !!amtTok.negative;
+      var isTransfer = !!item.isTransfer || !!item.is_transfer || !!item.transfer;
+      var cat = String(item.category || item.cls || '').trim();
+      var cls = 'living';
+      if (isCancel || isTransfer) cls = 'transfer';
+      else if (/사업|현서|business/i.test(cat)) cls = 'business';
+      else if (/특별|제외|special/i.test(cat)) cls = 'special';
+      else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
+      rows.push({ date: dateStr, merchant: merchant, amount: amt, cls: cls, isCancel: isCancel, isTransfer: isTransfer, note: note });
+    });
+    return { ok: true, issuer: issuer, statementMonth: month, statementTotal: st, rows: rows, skipped: skipped, error: '' };
+  }
+
   // ---------- 정렬 · 필터 ----------
   function sortTxsNewestFirst(a, b) {
     if (a.date !== b.date) return a.date < b.date ? 1 : -1;
@@ -964,6 +1186,16 @@
     parseAmountToken: parseAmountToken,
     parseTransactionsText: parseTransactionsText,
     normalizeAiPayload: normalizeAiPayload,
+    guessIssuer: guessIssuer,
+    guessMonth: guessMonth,
+    normalizeMonthKey: normalizeMonthKey,
+    issuerToken: issuerToken,
+    matchAccount: matchAccount,
+    accountKindForIssuer: accountKindForIssuer,
+    suggestAccountId: suggestAccountId,
+    nextClass: nextClass,
+    normalizeIssuerText: normalizeIssuerText,
+    normalizeAiV4: normalizeAiV4,
     sortTxsNewestFirst: sortTxsNewestFirst,
     sortTxsOldestFirst: sortTxsOldestFirst,
     filterTxs: filterTxs,
