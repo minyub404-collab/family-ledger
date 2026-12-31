@@ -1,5 +1,7 @@
-/* 우리집 가계부 v11 — 파일만 올리면 알아서 척척척
+/* 우리집 가계부 v12 — 파일만 올리면 알아서 척척척
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
+ * v12: 카드·은행 실제 공식 로고 타일(logos/*.svg, 로컬 번들·오프라인)로 교체(brandLogoHtml → <img>) +
+ *      이름 바꾸기에서 빈 중복 계좌(국민은행 등)가 막던 문제 수정 — 빈 자리는 치우고 1탭 전환, 내역이 있으면 합치기 확인
  * v11: 7·8자리 순 생활비 좌우 잘림 수정 — .hero-value clamp(28px,9.5vw,44px), 입력칸 16px 이상(iOS 포커스 자동 확대 방지)
  *      + 카드·계좌 시트 헤더 탭 → 이름 바꾸기 미니 시트(원탭 추천 칩), 브랜드 로고 배지(brandLogoHtml), 보험·통신 키워드 보강
  * v10: 은행 통장 캡처 총액 추정 금지(인쇄된 합계만 statementTotal, 없으면 0) · 입금 제외 출금 전용 ·
@@ -21,7 +23,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '11.0.0';
+  var APP_VERSION = '12.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -700,31 +702,39 @@
     if (a.badge === 'diff') return '<span class="pill diff">차이 ' + esc(C.fmtSignedWon(a.diff)) + '</span>';
     return '<span class="pill none">명세 없음</span>';
   }
-  // ═══════════════ v11: 카드·은행 브랜드 로고 배지 (인라인 CSS, 외부 이미지 없음) ═══════════════
+  // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
+  // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
+  var LOGO_VER = '12';
   var BRAND_LOGOS = [
-    { re: /국민|kb/i, bg: '#FFBC00', fg: '#222222', text: 'KB', border: '' },
-    { re: /하나/i, bg: '#008485', fg: '#ffffff', text: 'H', border: '' },
-    { re: /현대/i, bg: '#111111', fg: '#ffffff', text: 'H', border: '#3a3f4b' },
-    { re: /삼성/i, bg: '#1428A0', fg: '#ffffff', text: 'S', border: '' },
-    { re: /신한/i, bg: '#0046FF', fg: '#ffffff', text: 'SH', border: '' },
-    { re: /우리/i, bg: '#0067AC', fg: '#ffffff', text: 'W', border: '' },
-    { re: /카카오/i, bg: '#FEE500', fg: '#191919', text: 'K', border: '' },
-    { re: /토스/i, bg: '#0064FF', fg: '#ffffff', text: 'T', border: '' },
-    { re: /농협|nh/i, bg: '#038F46', fg: '#ffffff', text: 'NH', border: '' },
-    { re: /롯데/i, bg: '#E60012', fg: '#ffffff', text: 'L', border: '' },
-    { re: /케이뱅크|k뱅크|kbank/i, bg: '#0F1F4C', fg: '#3B82F6', text: 'K', border: '' },
-    { re: /비씨|bc/i, bg: '#F04452', fg: '#ffffff', text: 'BC', border: '' }
+    { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
+    { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
+    { re: /하나/i, id: 'hana', bg: '#009591', fg: '#FFFFFF', text: '하나', border: '' },
+    { re: /현대/i, id: 'hyundaicard', bg: '#000000', fg: '#FFFFFF', text: '현대', border: '#3a3f4b' },
+    { re: /삼성/i, id: 'samsungcard', bg: '#FFFFFF', fg: '#111111', text: '삼성', border: '' },
+    { re: /신한/i, id: 'shinhan', bg: '#FFFFFF', fg: '#0046FF', text: '신한', border: '' },
+    { re: /우리/i, id: 'woori', bg: '#FFFFFF', fg: '#0067AC', text: '우리', border: '' },
+    { re: /카카오/i, id: 'kakaobank', bg: '#FFE300', fg: '#191919', text: '카카오', border: '' },
+    { re: /토스/i, id: 'toss', bg: '#FFFFFF', fg: '#0064FF', text: '토스', border: '' },
+    { re: /농협|nh/i, id: 'nh', bg: '#FDB812', fg: '#FFFFFF', text: 'NH', border: '' },
+    { re: /롯데/i, id: 'lotte', bg: '#FFFFFF', fg: '#E60013', text: '롯데', border: '' },
+    { re: /비씨|bc/i, id: '', bg: '#F04452', fg: '#FFFFFF', text: 'BC', border: '' }
   ];
-  // 상호(name)로 브랜드를 찾으면 브랜드 배지를, 못 찾으면 account.color + 첫 글자 배지를 반환
+  // 상호(name)로 브랜드를 찾으면 실제 로고 타일을, 못 찾으면 account.color + 첫 글자 배지를 반환
   function brandLogoHtml(name, fallbackColor) {
     var s = String(name == null ? '' : name).trim();
-    var bg = '', fg = '#ffffff', txt = s ? s.charAt(0) : '?', border = '';
+    var hit = null;
     for (var i = 0; i < BRAND_LOGOS.length; i++) {
-      if (BRAND_LOGOS[i].re.test(s)) {
-        bg = BRAND_LOGOS[i].bg; fg = BRAND_LOGOS[i].fg; txt = BRAND_LOGOS[i].text; border = BRAND_LOGOS[i].border;
-        break;
-      }
+      if (BRAND_LOGOS[i].re.test(s)) { hit = BRAND_LOGOS[i]; break; }
     }
+    if (hit && hit.id) {
+      var fb = hit.text || (s ? s.charAt(0) : '?');
+      var stL = 'background:' + hit.bg + ';color:' + hit.fg + (hit.border ? ';border-color:' + hit.border : '');
+      return '<span class="bank-logo has-img' + (fb.length > 1 ? ' two' : '') + '" data-fb="' + esc(fb) + '" style="' + stL + '" aria-hidden="true">' +
+        '<img class="bank-logo-img" src="./logos/' + hit.id + '.svg?v=' + LOGO_VER + '" alt="" width="28" height="28" decoding="async">' +
+        '</span>';
+    }
+    var bg = '', fg = '#ffffff', txt = s ? s.charAt(0) : '?', border = '';
+    if (hit) { bg = hit.bg; fg = hit.fg; txt = hit.text; border = hit.border; }
     if (!bg) {
       bg = (typeof fallbackColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(fallbackColor)) ? fallbackColor : '#475569';
       fg = '#ffffff'; txt = s ? s.charAt(0) : '?'; border = 'rgba(255,255,255,.22)';
@@ -929,28 +939,93 @@
     state.sheet = { kind: 'acct', accountId: sh.accountId, month: sh.month, view: sh.view || 'cat', open: sh.open || {} };
     renderSheet();
   }
+  // v12: 계좌에 묶인 거래·명세 건수 (빈 자리 판별용)
+  function accountBlockCounts(accId) {
+    var tx = 0, st = 0;
+    state.txs.forEach(function (t) { if (t.accountId === accId) tx++; });
+    Object.keys(state.statements).forEach(function (k) { if (k.split('|')[1] === accId) st++; });
+    return { tx: tx, st: st, total: tx + st };
+  }
+  function renamedAccountPatch(a, name) {
+    var upd = Object.assign({}, a, { name: name });
+    var kind = C.accountKindForIssuer(name);
+    if (kind === 'card' || kind === 'bank') upd.kind = kind;
+    return upd;
+  }
   // 이름 바꾸기: 계좌 id는 그대로 두고 name만 바꿔 거래·명세·확인 기록을 100% 유지
+  // v12: 같은 이름의 다른 계좌가 이미 있을 때
+  //   - 그 계좌가 빈 자리(거래·명세 0건)면 → 빈 계좌를 치우고 지금 계좌를 바로 새 이름으로 (1탭 전환)
+  //   - 그 계좌에 내역이 있으면 → '합칠까요?' 확인 후 거래·명세를 그 계좌로 옮기고 빈 계좌 정리
   function applyAccountRename(accountId, rawName) {
     var acc = C.findAccount(state.accounts, accountId);
     if (!acc) return false;
     var name = String(rawName == null ? '' : rawName).replace(/\s+/g, ' ').trim().slice(0, 24);
     if (!name) { showToast('이름을 비울 수 없어요'); return false; }
     if (name === acc.name) { showToast('이미 같은 이름이에요'); return true; }
-    if (state.accounts.some(function (a) { return a.id !== accountId && a.name === name; })) {
-      showToast('이미 같은 이름이 있어요'); return false;
+    var dup = null;
+    state.accounts.forEach(function (a) { if (a.id !== accountId && a.name === name) dup = a; });
+    if (!dup) {
+      var list = state.accounts.map(function (a) { return a.id === accountId ? renamedAccountPatch(a, name) : a; });
+      state.accounts = C.sanitizeAccounts(list);
+      store.setAccounts(list);
+      renderAll();
+      showToast('"' + name + '"(으)로 바꿨어요');
+      return true;
     }
-    var kind = C.accountKindForIssuer(name);
-    var list = state.accounts.map(function (a) {
-      if (a.id !== accountId) return a;
-      var upd = Object.assign({}, a, { name: name });
-      if (kind === 'card' || kind === 'bank') upd.kind = kind;
-      return upd;
+    var dupCnt = accountBlockCounts(dup.id);
+    if (!dupCnt.total) {
+      var list2 = state.accounts.filter(function (a) { return a.id !== dup.id; }).map(function (a) {
+        return a.id === accountId ? renamedAccountPatch(a, name) : a;
+      });
+      state.accounts = C.sanitizeAccounts(list2);
+      if (state.ledger && state.ledger.accountId === dup.id) state.ledger.accountId = 'all';
+      store.setAccounts(list2);
+      renderAll();
+      showToast(name + '으로 바꿨어요');
+      return true;
+    }
+    var mine = accountBlockCounts(accountId);
+    var dupName = dup.name;
+    var shCtx = (state.sheet && state.sheet.kind === 'rename') ? { month: state.sheet.month, view: state.sheet.view, open: state.sheet.open } : null;
+    openDialog({
+      title: dupName + '에 이미 내역이 있어요',
+      message: '"' + dupName + '"에 거래 ' + dupCnt.tx + '건' + (dupCnt.st ? '·명세 ' + dupCnt.st + '건' : '') + '이 있어요.\n' +
+        '합치면 지금 "' + acc.name + '"의 거래 ' + mine.tx + '건' + (mine.st ? '·명세 ' + mine.st + '건' : '') + '을(를) ' + dupName + '으로 옮기고 "' + acc.name + '"은 정리해요.',
+      buttons: [
+        { label: '취소', style: 'ghost' },
+        { label: '합치기', style: 'primary', onClick: function () { mergeAccountInto(accountId, dup.id, dupName, shCtx); } }
+      ]
     });
-    state.accounts = C.sanitizeAccounts(list);
-    store.setAccounts(list);
+    return false;
+  }
+  // v12: fromId 계좌의 거래·명세를 toId 계좌로 옮기고 fromId 계좌를 삭제
+  function mergeAccountInto(fromId, toId, toName, shCtx) {
+    if (!C.findAccount(state.accounts, fromId) || !C.findAccount(state.accounts, toId)) return;
+    var now = Date.now();
+    var accounts = state.accounts.filter(function (a) { return a.id !== fromId; });
+    var txs = state.txs.map(function (t) {
+      return t.accountId === fromId ? Object.assign({}, t, { accountId: toId, updatedAt: now }) : t;
+    });
+    var statements = {};
+    Object.keys(state.statements).forEach(function (k) {
+      var p = k.split('|'); var v = state.statements[k];
+      if (p[1] === fromId) {
+        var nk = C.stmtKey(p[0], toId);
+        if (!state.statements[nk] && !statements[nk]) statements[nk] = v;
+      } else statements[k] = v;
+    });
+    state.accounts = C.sanitizeAccounts(accounts);
+    if (state.ledger && state.ledger.accountId === fromId) state.ledger.accountId = toId;
+    store.replaceAll({
+      accounts: accounts, txs: txs, statements: statements,
+      confirms: state.confirms, settings: state.settings
+    });
+    if (shCtx) {
+      state.sheet = { kind: 'acct', accountId: toId, month: shCtx.month, view: shCtx.view || 'cat', open: shCtx.open || {} };
+      renderSheet();
+    }
     renderAll();
-    showToast('"' + name + '"(으)로 바꿨어요');
-    return true;
+    showToast((toName || '') + '에 합쳤어요');
   }
 
   // ═══════════════ 7. 내역 탭 ═══════════════
@@ -1023,7 +1098,7 @@
   // ═══════════════ 8. 계좌·카드 삭제 / 설정 동작 ═══════════════
   function accountHasData(accId) {
     var hasTx = state.txs.some(function (t) { return t.accountId === accId; });
-    var hasSt = Object.keys(state.statements).some(function (k) { return k.slice(12) === accId; });
+    var hasSt = Object.keys(state.statements).some(function (k) { return k.split('|')[1] === accId; });
     return hasTx || hasSt;
   }
   function deleteAccount(accId) {
@@ -2133,6 +2208,14 @@
     document.addEventListener('click', onDocumentClick);
     document.addEventListener('input', onDocumentInput);
     document.addEventListener('change', onDocumentChange);
+    // v12: 로고 이미지 로드 실패 시 글자 폴백
+    document.addEventListener('error', function (ev) {
+      var t = ev.target;
+      if (!t || t.tagName !== 'IMG' || !t.classList || !t.classList.contains('bank-logo-img')) return;
+      var p = t.parentNode;
+      if (p && p.classList) p.classList.add('logo-fail');
+      if (t.parentNode) t.parentNode.removeChild(t);
+    }, true);
     document.addEventListener('toggle', function (ev) {
       var el = ev.target;
       if (!el || !el.matches || !el.matches('details.fold[data-fold]')) return;

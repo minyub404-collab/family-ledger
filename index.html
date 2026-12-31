@@ -333,9 +333,14 @@
   .acct-h-rename:active{background:var(--card-2);border-color:var(--line-2);}
   .acct-h-pen{flex:0 0 auto;font-size:12px;line-height:1;color:var(--blue-2);}
 
-  /* v11: 카드·은행 브랜드 미니멀 로고 배지 (인라인 CSS · 외부 이미지 없음) */
+  /* v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg → <img>) */
   .bank-logo{width:26px;height:26px;border-radius:8px;flex:0 0 auto;display:inline-grid;place-items:center;box-sizing:border-box;overflow:hidden;border:1px solid transparent;font-size:13px;font-weight:900;letter-spacing:-.02em;line-height:1;text-transform:uppercase;font-variant-numeric:tabular-nums;}
   .bank-logo.two{font-size:10px;letter-spacing:-.04em;}
+  .bank-logo.has-img{padding:0;font-size:0;line-height:0;}
+  .bank-logo-img{width:100%;height:100%;display:block;object-fit:contain;pointer-events:none;-webkit-user-drag:none;}
+  .bank-logo.has-img.logo-fail{font-size:13px;letter-spacing:-.02em;}
+  .bank-logo.has-img.logo-fail.two{font-size:10px;letter-spacing:-.04em;}
+  .bank-logo.logo-fail::after{content:attr(data-fb);}
   .acct-h-title .bank-logo,.acct-h-rename .bank-logo{width:28px;height:28px;border-radius:9px;}
   .acct-item .bank-logo{width:24px;height:24px;border-radius:7px;font-size:12px;}
   .acct-item .bank-logo.two{font-size:9px;}
@@ -353,6 +358,8 @@
   .rename-chip.is-cur{border-color:rgba(49,130,246,.55);background:var(--blue-bg);}
   .rename-chip .bank-logo{width:24px;height:24px;border-radius:7px;font-size:12px;}
   .rename-chip .bank-logo.two{font-size:9px;}
+  .rename-chip .bank-logo.has-img.logo-fail{font-size:12px;}
+  .rename-chip .bank-logo.has-img.logo-fail.two{font-size:9px;}
   .rename-chip span:last-child{min-width:0;overflow:hidden;text-overflow:ellipsis;}
   .rename-hint{margin:14px 2px 6px;font-size:11.5px;color:var(--muted-2);line-height:1.5;}
   .rename-sheet .sheet-foot .btn{height:50px;}
@@ -537,8 +544,8 @@
 <div id="dialogRoot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="./config.js?v=11"></script>
-<script src="./core.js?v=11"></script>
-<script src="./app.js?v=11"></script>
+<script src="./config.js?v=12"></script>
+<script src="./core.js?v=12"></script>
+<script src="./app.js?v=12"></script>
 </body>
 </html>

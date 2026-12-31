@@ -1,23 +1,35 @@
-/* 우리집 가계부 v11 — 오프라인 캐시 Service Worker
+/* 우리집 가계부 v12 — 오프라인 캐시 Service Worker
  * 전략: 같은 origin GET 요청은 network-first(온라인이면 항상 최신 응답 + 캐시 갱신),
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
+ * v12: 카드·은행 실제 로고 타일 logos/*.svg 11개 번들 프리캐시(오프라인에서도 로고 선명)
  * v11: 7·8자리 순 생활비 좌우 잘림 수정 — 큰 숫자 clamp(28px,9.5vw,44px), 입력칸 16px 이상(iOS 자동 확대 방지)
  * v10: 은행 통장 캡처 총액 추정 금지·출금 전용·기준 총액 미표시 결과 시트·🛵 배달음식 카테고리(캐시 v10)
  * v9: 내비게이션(HTML) 요청도 cache:'no-cache'로 보내 iOS Safari HTTP 캐시의
  *     구버전 index.html + 신버전 app.js 엇박자를 없앤다.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v11';
+const CACHE_NAME = 'family-ledger-v12';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './config.js?v=11',
-  './core.js?v=11',
-  './app.js?v=11',
+  './config.js?v=12',
+  './core.js?v=12',
+  './app.js?v=12',
   './manifest.json',
   './icon-180.png',
   './icon-192.png',
-  './icon-512.png'
+  './icon-512.png',
+  './logos/kb.svg?v=12',
+  './logos/hana.svg?v=12',
+  './logos/hyundaicard.svg?v=12',
+  './logos/kbank.svg?v=12',
+  './logos/samsungcard.svg?v=12',
+  './logos/shinhan.svg?v=12',
+  './logos/woori.svg?v=12',
+  './logos/kakaobank.svg?v=12',
+  './logos/toss.svg?v=12',
+  './logos/nh.svg?v=12',
+  './logos/lotte.svg?v=12'
 ];
 
 self.addEventListener('install', (event) => {
