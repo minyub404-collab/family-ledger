@@ -1,4 +1,5 @@
-/* MYS가계부 v22 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v23 — 파일만 올리면 알아서 척척척
+ * v23: 홈 총지출 밑 6칸(순 생활비·고정비·사업지출비 / 적금·배달·유류비)을 누르면 상세 내역 바텀시트 — 홈 카드와 같은 금액·건수, 카드·계좌 로고·상호·날짜·메모·금액·분류 배지, 생활/고정/사업은 전체|카테고리별, 줄 탭 → 거래 수정 → 저장·삭제 후 이 시트로 복귀 · 캐시 family-ledger-v23
  * v22: '🏠 관리비' 카테고리 추가(관리비·아파트관리비·관리사무소·아파트아이·전기요금·도시가스·수도요금) — 새로 읽은 줄은 고정비 기본 제안 · 수정 시트에서 '관리비'를 고르면 생활→고정비 · 캐시 family-ledger-v22
  * v21: '명세 없음' 배지 제거 — 기준 총액이 없는 카드·계좌는 홈 행·시트 헤더 모두 배지 없이 금액만(맞음 ✓ · 차이 ±X원 배지는 그대로) · 캐시 family-ledger-v21
  * v20: 홈 3칸(순 생활비/고정비/사업지출비) 바로 아래 미니 3칸 '적금·배달·유류비' 추가(총지출에 다시 더하지 않는 교차 요약) · 카테고리 '💰 적금' 신설(적금·청약·연금저축·IRP·ISA, 새로 읽은 줄은 고정비로 기본 제안) · 거래 수정 시트에 카테고리 선택(적금 고르면 생활→고정비) · 캐시 family-ledger-v20
@@ -33,7 +34,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '22.0.0';
+  var APP_VERSION = '23.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -713,8 +714,8 @@
   function onStoreChange() {
     refreshFromStore();
     renderAll();
-    // 카드·계좌 카테고리 시트가 열려 있으면 분류 변경·동기화를 시트에도 즉시 반영
-    if (state.sheet && state.sheet.kind === 'acct') renderSheet({ keepScroll: true });
+    // 카드·계좌 카테고리 시트·홈 요약 상세 시트가 열려 있으면 분류 변경·동기화를 시트에도 즉시 반영
+    if (state.sheet && (state.sheet.kind === 'acct' || state.sheet.kind === 'summary')) renderSheet({ keepScroll: true });
   }
   function refreshFromStore() {
     if (!store) return;
@@ -791,7 +792,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '22';
+  var LOGO_VER = '23';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -843,16 +844,17 @@
     return '<button type="button" class="confirm' + (done ? ' done' : '') + '" data-action="toggle-confirm" data-who="' + who + '" aria-pressed="' + (done ? 'true' : 'false') + '">' + label + (done ? ' ✓' : '') + '</button>';
   }
   // v19: 홈 히어로 — 총지출 = 순 생활비 + 고정비 + 사업지출비 (3칸 분해)
+  // v23: 6칸 모두 <button> — 누르면 그 칸의 이번 달 상세 내역 시트가 열립니다(은은한 '›' · 눌림 피드백)
   function heroPartHtml(kind, label, amount) {
-    return '<div class="hero-part p-' + kind + '">' +
-      '<span class="hero-part-label"><i class="dot" aria-hidden="true"></i>' + label + '</span>' +
-      '<span class="hero-part-amt">' + C.fmtNum(amount) + '<em>원</em></span></div>';
+    return '<button type="button" class="hero-part p-' + kind + '" data-action="open-summary" data-card="' + kind + '" aria-label="' + esc(label + ' ' + C.fmtWon(amount) + ' — 상세 내역 보기') + '">' +
+      '<span class="hero-part-label"><i class="dot" aria-hidden="true"></i>' + label + '<span class="hero-more" aria-hidden="true">›</span></span>' +
+      '<span class="hero-part-amt">' + C.fmtNum(amount) + '<em>원</em></span></button>';
   }
   // v20: 그 아래 미니 3칸 — 적금 / 배달 / 유류비 (총지출에 더하지 않는 교차 요약)
   function heroSpotHtml(kind, icon, label, amount, count) {
-    return '<div class="hero-spot-card s-' + kind + '" aria-label="' + esc(label + ' ' + C.fmtWon(amount) + (count ? ' ' + count + '건' : '')) + '">' +
-      '<span class="hero-spot-label"><span class="hero-spot-ico" aria-hidden="true">' + icon + '</span>' + label + '</span>' +
-      '<span class="hero-spot-amt">' + C.fmtNum(amount) + '<em>원</em></span></div>';
+    return '<button type="button" class="hero-spot-card s-' + kind + '" data-action="open-summary" data-card="' + kind + '" aria-label="' + esc(label + ' ' + C.fmtWon(amount) + (count ? ' ' + count + '건' : '') + ' — 상세 내역 보기') + '">' +
+      '<span class="hero-spot-label"><span class="hero-spot-ico" aria-hidden="true">' + icon + '</span>' + label + '<span class="hero-more" aria-hidden="true">›</span></span>' +
+      '<span class="hero-spot-amt">' + C.fmtNum(amount) + '<em>원</em></span></button>';
   }
   function homeHtml() {
     var mk = monthKeyNow();
@@ -1081,13 +1083,14 @@
       '" aria-label="' + esc(chipAria) + '">' + chip + '</button>';
     return '<div class="lrow srow">' + bodyBtn + chipBtn + '</div>';
   }
-  function catBlockHtml(g, open) {
+  // v23: rowFn · action을 넘기면 홈 요약 상세 시트용 줄/동작으로 재사용 (기본값 = 카드·계좌 시트)
+  function catBlockHtml(g, open, rowFn, action) {
     var width = Math.max(2, Math.min(100, Number(g.pct) || 0));
     var items = open
-      ? '<div class="cat-items">' + g.items.map(acctTxRowHtml).join('') + '</div>'
+      ? '<div class="cat-items">' + g.items.map(rowFn || acctTxRowHtml).join('') + '</div>'
       : '';
     return '<div class="cat-block' + (open ? ' is-open' : '') + '">' +
-      '<button type="button" class="cat-row" data-action="acct-toggle-cat" data-cat="' + esc(g.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
+      '<button type="button" class="cat-row" data-action="' + (action || 'acct-toggle-cat') + '" data-cat="' + esc(g.id) + '" aria-expanded="' + (open ? 'true' : 'false') + '">' +
         '<span class="cat-ico" aria-hidden="true">' + esc(g.icon) + '</span>' +
         '<span class="cat-mid">' +
           '<span class="cat-line"><span class="cat-name">' + esc(g.category) + '</span>' +
@@ -1162,6 +1165,129 @@
         ((rows.length || hasSt) ? '<button type="button" class="link-btn link-danger" data-action="acct-delete-month">이번 달 내역 삭제</button>' : '') +
         '<button type="button" class="btn soft block" data-action="acct-close">닫기</button>' +
       '</div>' +
+      '</div>';
+  }
+
+  // ═══════════════ 6-2b. 홈 요약 6칸 → 상세 내역 시트 (v23) ═══════════════
+  // 총지출 아래 6칸(순 생활비·고정비·사업지출비 / 적금·배달·유류비)을 누르면 그 칸에 담긴 이번 달 거래를 보여 줍니다.
+  //  · 금액은 홈 카드와 같은 결산 값(C.buildSettlement)을 그대로 써서 1:1로 맞습니다(총지출 계산은 그대로).
+  //  · 줄 본체를 누르면 거래 수정 시트(openTxSheet) → 저장·삭제·닫기 후 이 상세 시트로 복귀(v17 패턴).
+  //  · 순 생활비·고정비·사업지출비는 '전체 | 카테고리별' 전환, 적금·배달·유류비는 전체 목록만.
+  var SUM_CARDS = {
+    living:   { id: 'living',   label: '순 생활비',  grouped: true,  cls: 'living',   dot: '#4ade80' },
+    fixed:    { id: 'fixed',    label: '고정비',     grouped: true,  cls: 'fixed',    dot: '#60a5fa' },
+    business: { id: 'business', label: '사업지출비', grouped: true,  cls: 'business', dot: '#c084fc' },
+    savings:  { id: 'savings',  label: '적금',       grouped: false, icon: '💰', cat: 'savings' },
+    delivery: { id: 'delivery', label: '배달',       grouped: false, icon: '🛵', cat: 'delivery' },
+    fuel:     { id: 'fuel',     label: '유류비',     grouped: false, icon: '⛽', cat: 'fuel' }
+  };
+  function openSummarySheet(cardId) {
+    var def = SUM_CARDS[cardId]; if (!def) return;
+    showSheet({ kind: 'summary', card: cardId, month: monthKeyNow(), view: 'all', open: {} });
+  }
+  function summaryData(cardId, mk) {
+    var def = SUM_CARDS[cardId]; if (!def) return null;
+    var s = C.buildSettlement(state.accounts, state.txs, state.statements, mk);
+    var list = C.monthTransactions(state.txs, mk);
+    var total = 0;
+    if (cardId === 'living') total = s.livingTotal;
+    else if (cardId === 'fixed') total = s.fixedTotal;
+    else if (cardId === 'business') total = s.businessTotal;
+    else if (cardId === 'savings') total = s.savingsTotal;
+    else if (cardId === 'delivery') total = s.deliveryTotal;
+    else if (cardId === 'fuel') total = s.fuelTotal;
+    var rows = list.filter(function (t) {
+      if (!t || t.isCancel) return false;
+      if (t.isTransfer || t.cls === 'transfer') return false;
+      if (def.grouped) return t.cls === def.cls;
+      if (t.cls === 'special') return false;
+      if (!Math.abs(Math.round(Number(t.amount) || 0))) return false;
+      return C.categoryOfTx(t) === def.cat;
+    }).sort(C.sortTxsNewestFirst);
+    var sumRows = 0;
+    rows.forEach(function (t) { sumRows += Math.abs(Math.round(Number(t.amount) || 0)); });
+    // 홈 카드 금액 = 보이는 줄 합계 + (취소·환불이 깎은 금액) + (카드·계좌 명세 차이)
+    //  · 취소·환불 줄은 분류가 '이체·취소'라 생활 목록에는 없지만 순 생활비에서는 빼집니다.
+    var refundAdj = 0;
+    if (def.grouped) {
+      list.forEach(function (t) {
+        if (!t || !t.isCancel) return;
+        var affects = (def.cls === 'living') ? (t.cls === 'living' || t.cls === 'transfer') : (t.cls === def.cls);
+        if (affects) refundAdj -= Math.abs(Math.round(Number(t.amount) || 0));
+      });
+    }
+    var gap = total - sumRows;
+    return { def: def, month: mk, total: total, rows: rows, sumRows: sumRows, gap: gap, refundAdj: refundAdj, diffAdj: gap - refundAdj };
+  }
+  function sumTxRowHtml(t) {
+    var acc = C.findAccount(state.accounts, t.accountId);
+    var accName = acc ? acc.name : '(삭제된 카드)';
+    var cls = clsKeyOf(t);
+    var chip = clsChipLabel(t);
+    var dateTxt = (t.date || '').slice(5).replace('-', '.');
+    var sub = '<span class="sum-sub">' + brandLogoHtml(accName, acc ? acc.color : '#94a3b8') +
+      '<span class="sum-acc">' + esc(accName) + '</span>' +
+      '<span class="sum-sep" aria-hidden="true">·</span><span class="sum-date">' + esc(dateTxt) + '</span>' +
+      (t.note ? '<span class="sum-sep" aria-hidden="true">·</span><span class="sum-memo">' + esc(t.note) + '</span>' : '') +
+      '</span>';
+    var body = '<span class="lrow-top srow-top"><span class="lr-mer">' + esc(t.merchant) + '</span>' +
+      '<span class="lr-amt">' + C.fmtWon(t.amount) + '</span></span>' + sub;
+    return '<div class="lrow srow sum-row">' +
+      '<button type="button" class="lrow-main srow-main" data-action="open-tx" data-id="' + esc(t.id) + '" aria-label="' + esc(t.merchant + ' ' + C.fmtWon(t.amount) + ' — 눌러서 수정') + '">' + body + '</button>' +
+      '<span class="cls c-' + cls + ' srow-cls" aria-label="분류 ' + esc(chip) + '">' + esc(chip) + '</span></div>';
+  }
+  function summarySheetHtml(sh) {
+    var mk = sh.month || monthKeyNow();
+    var d = summaryData(sh.card, mk);
+    if (!d) return '';
+    var def = d.def;
+    var iconHtml = def.grouped
+      ? '<span class="sum-title-dot" style="background:' + def.dot + '" aria-hidden="true"></span>'
+      : '<span class="sum-title-ico" aria-hidden="true">' + def.icon + '</span>';
+    // 홈 카드와 목록 합계가 다를 때만(취소·환불 · 카드 명세 차이) 조용히 설명을 붙입니다.
+    var noteHtml = '';
+    if (d.gap !== 0) {
+      var adjParts = [];
+      if (d.refundAdj !== 0) adjParts.push('취소·환불 ' + C.fmtSignedWon(d.refundAdj));
+      if (d.diffAdj !== 0) adjParts.push('명세서 차이 ' + C.fmtSignedWon(d.diffAdj));
+      noteHtml = '<div class="sum-note">보이는 줄 합계 ' + C.fmtWon(d.sumRows) +
+        (adjParts.length ? ' · ' + esc(adjParts.join(' · ')) + ' 반영' : '') +
+        ' → 홈 카드와 같은 금액이에요.</div>';
+    }
+    var view = (def.grouped && sh.view === 'cat') ? 'cat' : 'all';
+    var openMap = sh.open || {};
+    var listHtml;
+    if (!d.rows.length) {
+      listHtml = '<div class="empty">이번 달 ' + esc(def.label) + ' 내역이 없어요.</div>';
+    } else if (view === 'all') {
+      listHtml = '<div class="sum-list">' + d.rows.map(sumTxRowHtml).join('') + '</div>';
+    } else {
+      var groups = C.groupByCategory(d.rows, {});
+      listHtml = '<div class="cat-hint">큰 금액 순 · 카테고리를 누르면 펼쳐져요 · 줄을 누르면 거래 수정</div>' +
+        '<div class="cat-list">' + groups.map(function (g) { return catBlockHtml(g, !!openMap[g.id], sumTxRowHtml, 'sum-toggle-cat'); }).join('') + '</div>';
+    }
+    var segHtml = def.grouped
+      ? '<div class="seg" role="tablist" aria-label="보기 방식">' +
+          '<button type="button" role="tab" class="seg-btn' + (view === 'all' ? ' on' : '') + '" aria-selected="' + (view === 'all') + '" data-action="sum-view" data-view="all">전체</button>' +
+          '<button type="button" role="tab" class="seg-btn' + (view === 'cat' ? ' on' : '') + '" aria-selected="' + (view === 'cat') + '" data-action="sum-view" data-view="cat">카테고리별</button>' +
+        '</div>'
+      : '';
+    return '<div class="sheet sum-sheet" role="dialog" aria-modal="true" aria-label="' + esc(def.label + ' 상세 내역') + '">' +
+      '<div class="sheet-grab"></div>' +
+      '<div class="sum-h">' +
+        '<div class="sum-h-top">' +
+          '<div class="sum-h-title sum-t-' + (def.grouped ? def.cls : def.cat) + '">' + iconHtml +
+            '<span class="sum-title-label">' + esc(def.label) + '</span>' +
+            '<span class="sum-cnt" id="sumCount">' + d.rows.length + '건</span>' +
+          '</div>' +
+          '<button type="button" class="sheet-x" data-action="sum-close" aria-label="닫기">✕</button>' +
+        '</div>' +
+        '<div class="sum-h-sum"><span class="sum-h-total" id="sumTotal">' + C.fmtNum(d.total) + '<span class="won">원</span></span></div>' +
+        '<div class="acct-h-sub" id="sumSub">' + esc(C.monthLabelKo(mk)) + '</div>' +
+      '</div>' +
+      segHtml +
+      '<div class="sheet-scroll" id="sheetScroll">' + noteHtml + listHtml + '</div>' +
+      '<div class="sheet-foot sum-foot"><button type="button" class="btn soft block" data-action="sum-close">닫기</button></div>' +
       '</div>';
   }
 
@@ -2146,10 +2272,11 @@
   function openTxSheet(id) {
     var t = findTx(id); if (!t) return;
     // v17: 카드·계좌 시트 안에서 열었으면 저장·삭제·닫기 후 그 시트로 자연스럽게 복귀
+    // v23: 홈 요약 카드 상세 시트에서 열었을 때도 같은 방식으로 그 시트로 복귀
     var cur = state.sheet;
-    var back = (cur && cur.kind === 'acct')
-      ? { kind: 'acct', accountId: cur.accountId, month: cur.month, view: cur.view || 'cat', open: Object.assign({}, cur.open || {}) }
-      : null;
+    var back = null;
+    if (cur && cur.kind === 'acct') back = { kind: 'acct', accountId: cur.accountId, month: cur.month, view: cur.view || 'cat', open: Object.assign({}, cur.open || {}) };
+    else if (cur && cur.kind === 'summary') back = { kind: 'summary', card: cur.card, month: cur.month, view: cur.view || 'all', open: Object.assign({}, cur.open || {}) };
     showSheet({
       kind: 'tx', id: t.id, back: back,
       draft: { date: t.date, merchant: t.merchant, amount: t.amount, cls: t.cls, accountId: t.accountId, who: t.who, note: t.note || '', category: C.normalizeCategory(t.category) || '' }
@@ -2261,7 +2388,8 @@
     root.innerHTML = '<div class="backdrop" id="sheetBackdrop">' +
       (state.sheet.kind === 'tx' ? txSheetHtml(state.sheet)
         : (state.sheet.kind === 'acct' ? acctSheetHtml(state.sheet)
-        : (state.sheet.kind === 'rename' ? acctRenameSheetHtml(state.sheet) : aiSheetHtml(state.sheet)))) + '</div>';
+        : (state.sheet.kind === 'summary' ? summarySheetHtml(state.sheet)
+        : (state.sheet.kind === 'rename' ? acctRenameSheetHtml(state.sheet) : aiSheetHtml(state.sheet))))) + '</div>';
     if (opts.keepScroll) { var sc2 = document.getElementById('sheetScroll'); if (sc2) sc2.scrollTop = prevScroll; }
     syncModalClass();
   }
@@ -2390,6 +2518,26 @@
         break;
       }
       case 'acct-close': closeSheet(); break;
+      // v23: 홈 요약 6칸 → 상세 내역 시트
+      case 'open-summary': openSummarySheet(el.getAttribute('data-card')); break;
+      case 'sum-close': closeSheet(); break;
+      case 'sum-view': {
+        var shS = state.sheet;
+        if (!shS || shS.kind !== 'summary') break;
+        var sv = el.getAttribute('data-view');
+        if (sv === 'all' || sv === 'cat') shS.view = sv;
+        renderSheet();
+        break;
+      }
+      case 'sum-toggle-cat': {
+        var shS2 = state.sheet;
+        if (!shS2 || shS2.kind !== 'summary') break;
+        var sc = el.getAttribute('data-cat');
+        shS2.open = shS2.open || {};
+        shS2.open[sc] = !shS2.open[sc];
+        renderSheet({ keepScroll: true });
+        break;
+      }
       case 'acct-delete-month': {
         // v14: 카드·계좌 시트에서 이번 달(귀속 월) 내역 + 기준 명세를 원탭 삭제
         var shD = state.sheet;
