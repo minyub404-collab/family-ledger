@@ -1,11 +1,12 @@
-/* MYS가계부 v2 — 공용 순수 로직 (DOM 없음)
+/* MYS가계부 v19 — 공용 순수 로직 (DOM 없음)
  * index.html에서 config.js 다음, app.js 앞에 로드됩니다.
  * 브라우저(window.FL_CORE)와 단위 테스트(Python/브라우저)에서 그대로 씁니다.
  *
- * 핵심 규칙
- *  - 결산:  총액 − 특별지출 제외 − 현서중기 사업비 = 순 생활비
+ * 핵심 규칙 (v19)
+ *  - 총지출 = 순 생활비(living) + 고정비(fixed) + 사업지출비(business)
+ *      · 제외(special) · 이체·카드대금·취소(transfer)는 총지출에서 빠짐
  *  - 합계 대조 검증: 기준 총액(statementTotal) vs 추출된 활성 항목 합계
- *      · 활성 합계 = Σ(생활/특별제외/사업 금액) − Σ(취소·환불 금액)
+ *      · 활성 합계 = Σ(생활/고정비/특별제외/사업 금액) − Σ(취소·환불 금액)
  *      · 이체(내 계좌 간 · 카드대금) 줄은 합계에서 제외
  *  - 취소/환불 줄은 음수로 반영(명세서 총액은 취소 반영 후 금액이므로)
  */
@@ -24,11 +25,14 @@
   var WHO_MAP = { my: WHO_LIST[0], wife: WHO_LIST[1] };
 
   // ---------- 분류 (1탭 칩) ----------
+  // v19: 총지출 = 순 생활비(living) + 고정비(fixed) + 사업지출비(business)
+  //      special(제외) · transfer(이체·취소)는 총지출에서 빠집니다.
   var CLASSES = [
-    { id: 'living', label: '생활', short: '생활', color: '#4ade80', emoji: '🏠' },
-    { id: 'special', label: '특별제외', short: '특별제외', color: '#facc15', emoji: '✨' },
-    { id: 'business', label: '사업(현서중기)', short: '사업(현서중기)', color: '#c084fc', emoji: '🏗️' },
-    { id: 'transfer', label: '이체·취소', short: '이체·취소', color: '#94a3b8', emoji: '🔁' }
+    { id: 'living', label: '순 생활비', short: '생활', color: '#4ade80', emoji: '🏠' },
+    { id: 'fixed', label: '고정비', short: '고정', color: '#60a5fa', emoji: '📌' },
+    { id: 'business', label: '사업지출비', short: '사업', color: '#c084fc', emoji: '🏗️' },
+    { id: 'special', label: '제외', short: '제외', color: '#94a3b8', emoji: '✨' },
+    { id: 'transfer', label: '이체·취소', short: '이체·취소', color: '#64748b', emoji: '🔁' }
   ];
   var CLASS_MAP = {};
   CLASSES.forEach(function (c) { CLASS_MAP[c.id] = c; });
@@ -449,28 +453,35 @@
   }
 
   function summarizeAccount(acc, rows, stTotal) {
-    var activeSum = 0, special = 0, business = 0;
+    var activeSum = 0, special = 0, fixed = 0, business = 0, transfer = 0;
     rows.forEach(function (t) {
       activeSum += rowContribution(t);
-      if (t.cls === 'special') special += (t.isCancel ? -t.amount : t.amount);
-      else if (t.cls === 'business') business += (t.isCancel ? -t.amount : t.amount);
+      var signed = t.isCancel ? -t.amount : t.amount;
+      if (t.cls === 'special') special += signed;
+      else if (t.cls === 'fixed') fixed += signed;
+      else if (t.cls === 'business') business += signed;
+      if (t.cls === 'transfer' && !t.isCancel) transfer += Math.abs(t.amount);
     });
     var hasStatement = stTotal !== null && stTotal > 0;
     var total = hasStatement ? stTotal : activeSum;
-    var excluded = special + business;
-    var living = total - excluded;
+    // v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 (제외 special만 빼고 나머지가 모두 지출)
+    var living = total - special - fixed - business;
+    var outflow = living + fixed + business;
     var diff = hasStatement ? (activeSum - stTotal) : null;
     var badge = !hasStatement ? 'none' : (diff === 0 ? 'ok' : 'diff');
     return {
       id: acc.id, name: acc.name, kind: acc.kind, color: acc.color,
       orphan: !!acc.orphan,
       count: rows.length, activeSum: activeSum,
-      total: total, special: special, business: business, excluded: excluded, living: living,
+      total: total, special: special, fixed: fixed, business: business,
+      living: living, outflow: outflow, transfer: transfer, excluded: special,
       hasStatement: hasStatement, diff: diff, badge: badge
     };
   }
 
-  // 결산: 총액 − 특별지출 제외 − 현서중기 사업비 = 순 생활비
+  // 결산 (v19): 총지출 = 순 생활비 + 고정비 + 사업지출비
+  //   · 제외(special)와 이체·카드대금·취소(transfer)는 총지출에 넣지 않음
+  //   · total(명세 기준 총액)은 예전처럼 유지 (하위 호환)
   function buildSettlement(accounts, txs, statements, month) {
     var list = monthTransactions(txs, month);
     var accs = (accounts || []).slice();
@@ -492,22 +503,30 @@
         rows, statementTotalOf(statements, month, aid)));
     });
 
-    var total = 0, excluded = 0, specialTotal = 0, businessTotal = 0, living = 0;
+    var total = 0, specialTotal = 0, fixedTotal = 0, businessTotal = 0, livingTotal = 0, transferTotal = 0;
     var okCount = 0, diffCount = 0, noneCount = 0;
     perAccount.forEach(function (a) {
       total += a.total;
-      excluded += a.excluded;
       specialTotal += a.special;
+      fixedTotal += a.fixed;
       businessTotal += a.business;
-      living += a.living;
+      livingTotal += a.living;
+      transferTotal += a.transfer || 0;
       if (a.badge === 'ok') okCount++;
       else if (a.badge === 'diff') diffCount++;
       else noneCount++;
     });
+    var totalOutflow = livingTotal + fixedTotal + businessTotal;
+    var excludedTotal = specialTotal + transferTotal;
     return {
       month: month, perAccount: perAccount, count: list.length,
-      total: total, excluded: excluded, specialTotal: specialTotal, businessTotal: businessTotal,
-      living: living, okCount: okCount, diffCount: diffCount, noneCount: noneCount
+      total: total,
+      living: livingTotal, livingTotal: livingTotal,
+      fixedTotal: fixedTotal, businessTotal: businessTotal,
+      specialTotal: specialTotal, transferTotal: transferTotal,
+      excluded: specialTotal, excludedTotal: excludedTotal,
+      totalOutflow: totalOutflow, totalExpense: totalOutflow,
+      okCount: okCount, diffCount: diffCount, noneCount: noneCount
     };
   }
 
@@ -682,6 +701,7 @@
       var flags = detectRowFlags({ merchant: merchant, negative: amtInfo.negative });
       var cls = (typeof opts.defaultCls === 'string' && CLASS_MAP[opts.defaultCls]) ? opts.defaultCls : 'living';
       if (flags.isCancel || flags.isTransfer) cls = 'transfer';
+      else if (cls === 'living' && isFixedSuggested(merchant, '')) cls = 'fixed';
       rows.push({
         date: dateStr, merchant: merchant, amount: amtInfo.amount, cls: cls,
         isCancel: flags.isCancel, isTransfer: flags.isTransfer, note: ''
@@ -729,9 +749,11 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
+      else if (/고정|fixed/i.test(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
+      else if (isFixedSuggested(merchant, note)) cls = 'fixed';
       rows.push({ date: dateStr, merchant: merchant, amount: amt, cls: cls, isCancel: isCancel, isTransfer: isTransfer, note: note });
     });
     return { ok: true, statementTotal: st, rows: rows, skipped: skipped, error: '' };
@@ -859,11 +881,13 @@
     while (used[id]) { id = base + n; n++; }
     return id;
   }
-  // 내역 화면 1탭 분류 전환: 생활 → 특별제외 → 사업 → 생활
+  // 내역 화면 1탭 분류 전환 (v19): 생활 → 고정 → 사업 → 제외 → 생활
   function nextClass(cls) {
-    if (cls === 'special') return 'business';
-    if (cls === 'business') return 'living';
-    return 'special';
+    if (cls === 'living') return 'fixed';
+    if (cls === 'fixed') return 'business';
+    if (cls === 'business') return 'special';
+    if (cls === 'special') return 'living';
+    return 'living';
   }
   function normalizeIssuerText(v) {
     return String(v == null ? '' : v).replace(/[\r\n]+/g, ' ').replace(/\s+/g, ' ')
@@ -951,9 +975,11 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
+      else if (/고정|fixed/i.test(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
+      else if (isFixedSuggested(merchant, note)) cls = 'fixed';
       rows.push({ date: dateStr, merchant: merchant, amount: amt, cls: cls, isCancel: isCancel, isTransfer: isTransfer, note: note });
     });
     return { ok: true, issuer: issuer, statementMonth: month, statementTotal: st, rows: rows, skipped: skipped, error: '' };
@@ -1090,6 +1116,28 @@
     var manual = normalizeCategory(t.category);
     if (manual) return manual;
     return inferCategory(t.merchant, t.note, kind);
+  }
+
+  // v19: 고정비 기본 제안 — 새로 읽은 줄에만 쓰고, 이미 저장된 분류는 건드리지 않습니다.
+  //  · 카테고리가 보험·통신·렌탈·구독이거나,
+  //  · 상호·메모에 보험·통신·렌탈·구독·적금·청약·대출이자 키워드가 있을 때만 '고정비'(fixed).
+  //  · 취소·환불·이체로 판정된 줄에는 쓰지 않습니다.
+  var FIXED_KEYWORDS = ['보험', '통신', '렌탈', '구독', '적금', '청약', '대출이자', '이자납부', '이자 납부'];
+  function isFixedSuggested(merchant, note) {
+    var cat = inferCategory(merchant, note);
+    if (cat === 'insurance' || cat === 'telecom') return true;
+    var text = [merchant == null ? '' : merchant, note == null ? '' : note].join(' ').toLowerCase();
+    for (var i = 0; i < FIXED_KEYWORDS.length; i++) {
+      if (text.indexOf(FIXED_KEYWORDS[i]) !== -1) return true;
+    }
+    return false;
+  }
+  // 새로 읽은 줄의 기본 분류 제안: 확실한 고정비면 'fixed', 아니면 'living'.
+  function suggestClass(merchant, note, category) {
+    var cat = normalizeCategory(category);
+    if (cat === 'insurance' || cat === 'telecom') return 'fixed';
+    if (isFixedSuggested(merchant, note)) return 'fixed';
+    return 'living';
   }
 
   // 거래들을 카테고리별로 묶어 금액 큰 순으로 돌려줍니다.
@@ -1240,9 +1288,9 @@
     function day(n) { return ym + '-' + pad2(n); }
     // [일, 계좌id, 상호, 금액, 분류, 올린사람, note, isCancel, isTransfer]
     var spec = [
-      [1, 'fixed', '가상보험(샘플)', 120000, 'living', 'my', '정기 납부'],
+      [1, 'fixed', '가상보험(샘플)', 120000, 'fixed', 'my', '정기 납부'],
       [2, 'kbank', '가온마트(가상)', 128500, 'living', 'my', '장보기'],
-      [2, 'hana', '별빛통신(가상)', 66000, 'living', 'my', '휴대폰'],
+      [2, 'hana', '별빛통신(가상)', 66000, 'fixed', 'my', '휴대폰'],
       [3, 'kb', '한빛전자(가상)', 350000, 'special', 'my', '가전 교체'],
       [3, 'wife', '가온마트(가상)', 72300, 'living', 'wife', '장보기'],
       [4, 'hyundai', '자재상회(가상)', 380000, 'business', 'my', '현서중기 자재'],
@@ -1255,7 +1303,7 @@
       [8, 'wife', '새봄카페(가상)', 9800, 'living', 'wife', '커피'],
       [9, 'kb', '가온마트(가상)', 84300, 'living', 'my', '장보기'],
       [10, 'hyundai', '새봄카페(가상)', 8600, 'living', 'my', '커피'],
-      [10, 'hana', '대출이자(가상)', 182000, 'special', 'my', '이자 납부'],
+      [10, 'hana', '대출이자(가상)', 182000, 'fixed', 'my', '이자 납부'],
       [11, 'kbank', '별빛문구(가상)', 24500, 'living', 'my', '사무용품'],
       [11, 'samsung', '다솜분식(가상)', 13500, 'living', 'my', '점심'],
       [12, 'kb', '새봄카페(가상)', 11500, 'living', 'my', '커피'],
@@ -1263,7 +1311,7 @@
       [13, 'hyundai', '다솜분식(가상)', 28000, 'living', 'my', '외식'],
       [14, 'samsung', '별빛문구(가상)', 21000, 'living', 'my', '사무용품'],
       [15, 'kbank', '푸른세탁(가상)', 18000, 'living', 'my', '세탁'],
-      [15, 'fixed', '별빛통신(가상)', 45000, 'living', 'my', '인터넷'],
+      [15, 'fixed', '별빛통신(가상)', 45000, 'fixed', 'my', '인터넷'],
       [15, 'hana', '가온마트(가상)', 64500, 'living', 'my', '장보기'],
       [16, 'kb', '미리내주유소(가상)', 62000, 'living', 'my', '주유'],
       [16, 'wife', '다솜분식(가상)', 11000, 'living', 'wife', '점심'],
@@ -1271,6 +1319,7 @@
       [18, 'kbank', '새봄카페(가상)', 6400, 'living', 'my', '커피'],
       [18, 'samsung', '푸른세탁(가상)', 32000, 'living', 'my', '세탁'],
       [19, 'hyundai', '장비수리(가상)', 250000, 'business', 'my', '현서중기 정비'],
+      [19, 'kbank', '별빛구독(가상)', 17000, 'fixed', 'my', '구독'],
       [20, 'kbank', '대박가전(가상)', 420000, 'special', 'my', '세탁기'],
       [20, 'hana', '새봄카페(가상)', 5300, 'living', 'my', '커피'],
       [21, 'kb', '별빛문구(가상)', 15000, 'living', 'my', '사무용품'],
@@ -1383,6 +1432,9 @@
     accountKindForIssuer: accountKindForIssuer,
     suggestAccountId: suggestAccountId,
     nextClass: nextClass,
+    isFixedSuggested: isFixedSuggested,
+    suggestClass: suggestClass,
+    FIXED_KEYWORDS: FIXED_KEYWORDS,
     normalizeIssuerText: normalizeIssuerText,
     normalizeAiV4: normalizeAiV4,
     sortTxsNewestFirst: sortTxsNewestFirst,

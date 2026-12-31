@@ -1,4 +1,5 @@
-/* MYS가계부 v18 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v19 — 파일만 올리면 알아서 척척척
+ * v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 — 홈 큰 숫자를 '총지출'로 바꾸고 바로 아래 3칸(순 생활비/고정비/사업지출비) + 카드대금·이체·제외 별도 한 줄 · 거래 분류에 '고정비(fixed)' 추가(생활 → 고정 → 사업 → 제외 1탭 순환, 수정 시트 5칩) · 새로 읽은 줄에만 보험·통신·렌탈·구독·적금·청약·대출이자 키워드로 고정비 기본 제안(저장된 분류는 건드리지 않음) · 캐시 family-ledger-v19
  * v18: Firebase 실시간 부부 동기화 연결(family-ledger-a3fa5) — config.js에 firebaseConfig 반영(가족 비밀번호는 첫 화면에서 정하고 SHA-256 앞 20자리가 가정 ID) · 설정 → 공유·백업에 '실시간 동기화' 상태·가정 ID 복사·Firestore 안내 표시 · 규칙 게시 전 permission-denied·연결 지연은 깔끔한 안내로 표시 · 캐시 family-ledger-v18
  * v17: 카드·계좌 시트 거래 줄 역할 분리 — 왼쪽 본체(날짜·상호·금액) 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지(생활/제외/사업/이체) 탭 → 분류 순환(cycleCls) · 저장·삭제 후 원래 카드·계좌 시트로 복귀 · 캐시 family-ledger-v17
  * v16: '스마트출금'의 '마트' 오탐 수정(core.js inferCategory) · 카드·계좌 시트 헤더 '국민은행 ✎ 2026년 12월' 말줄임 수정(.acct-h-title flex:1 1 auto) · 캐시 family-ledger-v16
@@ -29,7 +30,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '18.0.0';
+  var APP_VERSION = '19.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -785,7 +786,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '18';
+  var LOGO_VER = '19';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -828,13 +829,19 @@
     // v15: 행을 스와이프 래퍼로 감싸고 뒤에 빨간 '삭제' 버튼 — 왼쪽으로 쓱 밀면 노출
     return '<div class="acct-swipe" data-swipe-id="' + esc(a.id) + '">' +
       '<button type="button" class="acct-swipe-del" data-action="swipe-delete-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name) + ' 내역 삭제">삭제</button>' +
-      '<button type="button" class="acct-row" data-action="open-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name + ' ' + C.fmtWon(a.living) + ' 카테고리별로 보기') + '">' +
+      '<button type="button" class="acct-row" data-action="open-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name + ' ' + C.fmtWon(a.outflow) + ' 카테고리별로 보기') + '">' +
       '<span class="acct-left">' + brandLogoHtml(a.name, a.color) + '<span class="acct-name">' + esc(a.name) + '</span></span>' +
-      '<span class="acct-right"><span class="acct-amt">' + C.fmtWon(a.living) + '</span>' + badge + '</span></button></div>';
+      '<span class="acct-right"><span class="acct-amt">' + C.fmtWon(a.outflow) + '</span>' + badge + '</span></button></div>';
   }
   function confirmHtml(who, label, at) {
     var done = at > 0;
     return '<button type="button" class="confirm' + (done ? ' done' : '') + '" data-action="toggle-confirm" data-who="' + who + '" aria-pressed="' + (done ? 'true' : 'false') + '">' + label + (done ? ' ✓' : '') + '</button>';
+  }
+  // v19: 홈 히어로 — 총지출 = 순 생활비 + 고정비 + 사업지출비 (3칸 분해)
+  function heroPartHtml(kind, label, amount) {
+    return '<div class="hero-part p-' + kind + '">' +
+      '<span class="hero-part-label"><i class="dot" aria-hidden="true"></i>' + label + '</span>' +
+      '<span class="hero-part-amt">' + C.fmtNum(amount) + '<em>원</em></span></div>';
   }
   function homeHtml() {
     var mk = monthKeyNow();
@@ -843,10 +850,15 @@
     var conf = C.confirmFor(state.confirms, mk);
     var active = s.perAccount.filter(function (a) { return a.count > 0 || a.hasStatement; });
     var html = monthBarHtml();
-    html += '<section class="hero" aria-label="순 생활비">' +
-      '<div class="hero-label">순 생활비</div>' +
-      '<div class="hero-value" id="homeLiving">' + C.fmtNum(s.living) + '<span class="won">원</span></div>' +
-      '<div class="hero-sub" id="homeFormula">총 ' + C.fmtNum(s.total) + ' − 제외 ' + C.fmtNum(s.excluded) + '</div>' +
+    html += '<section class="hero" aria-label="총지출">' +
+      '<div class="hero-label">총지출</div>' +
+      '<div class="hero-value" id="homeOutflow">' + C.fmtNum(s.totalOutflow) + '<span class="won">원</span></div>' +
+      '<div class="hero-split" id="homeSplit" role="group" aria-label="총지출 구성 — 순 생활비, 고정비, 사업지출비">' +
+        heroPartHtml('living', '순 생활비', s.livingTotal) +
+        heroPartHtml('fixed', '고정비', s.fixedTotal) +
+        heroPartHtml('business', '사업지출비', s.businessTotal) +
+      '</div>' +
+      (s.excludedTotal > 0 ? '<div class="hero-sub" id="homeExcluded">카드대금·이체·제외 ' + C.fmtWon(s.excludedTotal) + ' 별도</div>' : '') +
       '</section>';
     html += '<label class="cta" id="ctaUpload"><span class="plus" aria-hidden="true">+</span><span>명세서 올리기</span>' +
       '<input type="file" id="fileInput" class="sr-only" accept="image/*,application/pdf,.pdf" multiple aria-label="명세서 이미지 또는 PDF 올리기"></label>';
@@ -1013,12 +1025,23 @@
   }
   // 시트 안 거래 줄 (v17): 왼쪽 본체 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지 탭 → 분류 순환(cycleCls)
   // v15: 취소·환불(isCancel)만 배지 고정(취소) — 이체(isTransfer/cls 'transfer') 줄의 배지는 탭하면 생활로 되살림
+  // v19: 생활/고정/사업/제외 4가지 색 배지
+  function clsKeyOf(t) {
+    if (t.isCancel || t.isTransfer || t.cls === 'transfer') return 'transfer';
+    if (t.cls === 'fixed' || t.cls === 'business' || t.cls === 'special') return t.cls;
+    return 'living';
+  }
+  function clsChipLabel(t) {
+    if (t.isCancel) return '취소';
+    var k = clsKeyOf(t);
+    if (k === 'transfer') return '이체';
+    return C.CLASS_MAP[k] ? C.CLASS_MAP[k].short : '생활';
+  }
   function acctTxRowHtml(t) {
     var isCancelRow = !!t.isCancel;
-    var isTransferRow = !!(t.isTransfer || t.cls === 'transfer');
-    var isT = isCancelRow || isTransferRow;
-    var cls = isT ? 'transfer' : (t.cls === 'special' ? 'special' : (t.cls === 'business' ? 'business' : 'living'));
-    var chip = isCancelRow ? '취소' : (isTransferRow ? '이체' : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활')));
+    var isTransferRow = !isCancelRow && !!(t.isTransfer || t.cls === 'transfer');
+    var cls = clsKeyOf(t);
+    var chip = clsChipLabel(t);
     var dateTxt = (t.date || '').slice(5).replace('-', '.');
     var subParts = [];
     if (t.billingMonth && t.billingMonth !== (t.date || '').slice(0, 7)) subParts.push(t.date + ' 결제');
@@ -1079,8 +1102,8 @@
     var view = sh.view === 'all' ? 'all' : 'cat';
     var groups = C.groupByCategory(rows, { kind: accKind });
     var openMap = sh.open || {};
-    var subParts = ['총 ' + a.count + '건', '순 생활비 ' + C.fmtWon(a.living)];
-    if (a.excluded) subParts.push('제외 ' + C.fmtWon(a.excluded));
+    var subParts = ['총 ' + a.count + '건', '총지출 ' + C.fmtWon(a.outflow)];
+    if (a.special) subParts.push('제외 ' + C.fmtWon(a.special));
     var transferCount = rows.filter(function (t) { return !t.isCancel && (t.isTransfer || t.cls === 'transfer'); }).length;
     var hasSt = !!state.statements[C.stmtKey(mk, sh.accountId)];
 
@@ -1092,7 +1115,7 @@
     } else if (!groups.length) {
       body = '<div class="empty">이체 줄만 있어요.<br>전체 탭에서 볼 수 있어요.</div>';
     } else {
-      body = '<div class="cat-hint">큰 금액 순 · 줄은 수정 · 오른쪽 배지는 생활 → 제외 → 사업</div>' +
+      body = '<div class="cat-hint">큰 금액 순 · 줄은 수정 · 오른쪽 배지는 생활 → 고정 → 사업 → 제외</div>' +
         '<div class="cat-list">' + groups.map(function (g) { return catBlockHtml(g, !!openMap[g.id]); }).join('') + '</div>' +
         (transferCount > 0 ? '<div class="cat-note">이체 ' + transferCount + '건은 빼고 묶었어요 · 전체 탭에서 볼 수 있어요</div>' : '');
     }
@@ -1258,28 +1281,29 @@
     var monthList = C.monthTransactions(state.txs, mk);
     var filter = { q: state.ledger.q, accountId: state.ledger.accountId, cls: 'all' };
     var list = C.filterTxs(monthList, filter, state.accounts).sort(C.sortTxsNewestFirst);
-    var sum = 0, excl = 0;
+    var sum = 0, specialNet = 0;
     list.forEach(function (t) {
       var v = C.rowContribution(t);
       sum += v;
-      if (t.cls === 'special' || t.cls === 'business') excl += v;
+      if (t.cls === 'special') specialNet += v;
     });
+    var outflow = sum - specialNet;
     var accName = {}; state.accounts.forEach(function (a) { accName[a.id] = a.name; });
     var html = '';
     if (state.ledger.accountId !== 'all') {
       html += '<div class="filter-row"><button type="button" class="filter-chip" data-action="clear-account">' +
         esc(accName[state.ledger.accountId] || state.ledger.accountId) + ' ✕</button></div>';
     }
-    html += '<div class="ledger-meta">총 <b>' + list.length + '건</b> · 순 생활비 <b>' + C.fmtWon(sum - excl) + '</b></div>';
+    html += '<div class="ledger-meta">총 <b>' + list.length + '건</b> · 총지출 <b>' + C.fmtWon(outflow) + '</b>' +
+      (specialNet > 0 ? ' · 제외 ' + C.fmtWon(specialNet) : '') + '</div>';
     if (!list.length) {
       html += '<div class="empty">' + (state.ledger.q ? '"' + esc(state.ledger.q) + '" 검색 결과가 없어요.' : (state.m + 1) + '월 내역이 없어요.') + '</div>';
       return html;
     }
     html += list.map(function (t) {
-      var isTransferRow = !!(t.isTransfer || t.cls === 'transfer');
-      var isT = !!t.isCancel || isTransferRow;
-      var cls = isT ? 'transfer' : (t.cls === 'special' ? 'special' : (t.cls === 'business' ? 'business' : 'living'));
-      var chip = t.isCancel ? '취소' : (isTransferRow ? '이체' : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활')));
+      var isTransferRow = !t.isCancel && !!(t.isTransfer || t.cls === 'transfer');
+      var cls = clsKeyOf(t);
+      var chip = clsChipLabel(t);
       var dateYm = (t.date || '').slice(0, 7);
       var subParts = [accName[t.accountId] || t.accountId];
       if (t.billingMonth && t.billingMonth !== dateYm) subParts.push(t.date + ' 결제');
@@ -1316,7 +1340,7 @@
       return;
     }
     var cls = C.nextClass(t.cls);
-    store.updateTx(id, { cls: cls, updatedAt: Date.now() });
+    store.updateTx(id, { cls: cls, isTransfer: false, updatedAt: Date.now() });
   }
 
   // ═══════════════ 8. 계좌·카드 삭제 / 설정 동작 ═══════════════
@@ -2063,8 +2087,8 @@
       listHtml = rows.map(function (r, i) {
         var locked = !!(r.isCancel || r.isTransfer);
         var softT = !locked && r.cls === 'transfer';
-        var cls = (locked || softT) ? 'transfer' : (r.cls === 'special' ? 'special' : (r.cls === 'business' ? 'business' : 'living'));
-        var chipLabel = r.isCancel ? '취소' : (locked ? '이체' : (softT ? '이체' : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활'))));
+        var cls = (locked || softT) ? 'transfer' : (r.cls === 'fixed' ? 'fixed' : (r.cls === 'special' ? 'special' : (r.cls === 'business' ? 'business' : 'living')));
+        var chipLabel = r.isCancel ? '취소' : ((locked || softT) ? '이체' : ((C.CLASS_MAP[cls] && C.CLASS_MAP[cls].short) || '생활'));
         var md = r.date.slice(5, 7) + '.' + r.date.slice(8, 10);
         return '<div class="rs-row c-' + cls + '">' +
           '<button type="button" class="rs-row-main" data-action="ai-cycle-row" data-idx="' + i + '"' + (locked ? ' disabled' : '') +
@@ -2096,7 +2120,7 @@
           '<div class="rs-stat"><span>읽은 합계</span><b>' + C.fmtWon(chk.sum) + '</b></div>' +
           '<div class="rs-stat"><span>건수</span><b>' + rows.length + '건</b></div>' +
         '</div>' +
-        '<div class="rs-hint"><span>뺄 항목만 톡톡 — 생활 → 제외 → 사업</span><span>' + (sh.skipped ? '건너뜀 ' + sh.skipped + '줄' : '') + '</span></div>' +
+        '<div class="rs-hint"><span>뺄 항목만 톡톡 — 생활 → 고정 → 사업 → 제외</span><span>' + (sh.skipped ? '건너뜀 ' + sh.skipped + '줄' : '') + '</span></div>' +
         '<div class="rs-list">' + listHtml + '</div>' +
       '</div>' + foot + '</div>';
   }
@@ -2123,8 +2147,9 @@
   function txSheetHtml(sh) {
     var d = sh.draft;
     var classes = [
-      { id: 'living', label: '생활' }, { id: 'special', label: '제외' },
-      { id: 'business', label: '사업' }, { id: 'transfer', label: '이체·취소' }
+      { id: 'living', label: '생활' }, { id: 'fixed', label: '고정' },
+      { id: 'business', label: '사업' }, { id: 'special', label: '제외' },
+      { id: 'transfer', label: '이체·취소' }
     ];
     var chips = classes.map(function (c) {
       return '<button type="button" class="chip c-' + c.id + (d.cls === c.id ? ' on' : '') + '" data-action="tx-set-cls" data-cls="' + c.id + '">' + c.label + '</button>';

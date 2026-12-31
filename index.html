@@ -12,10 +12,10 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="description" content="부부 2인 전용 가계부 — 명세서만 올리면 알아서 결산">
 <title>MYS가계부</title>
-<link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=18">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=18">
-<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=18">
+<link rel="manifest" href="manifest.json?v=19">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=19">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=19">
+<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=19">
 <style>
   :root{
     color-scheme:dark;
@@ -116,6 +116,16 @@
   .hero-value{margin-top:2px;font-size:clamp(28px, 9.5vw, 44px);font-weight:800;letter-spacing:-.04em;line-height:1.12;font-variant-numeric:tabular-nums;white-space:nowrap;max-width:100%;text-align:left;color:var(--text);}
   .hero-value .won{font-size:.62em;font-weight:700;margin-left:3px;letter-spacing:-.01em;color:var(--text);}
   .hero-sub{margin-top:8px;font-size:13px;font-weight:600;color:var(--muted-2);font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  /* v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 — 히어로 바로 아래 3칸 분해 */
+  .hero-split{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:10px;}
+  .hero-part{min-width:0;padding:9px 8px 8px;border-radius:13px;background:var(--card);border:1px solid var(--line);}
+  .hero-part-label{display:flex;align-items:center;gap:5px;font-size:11.5px;font-weight:700;color:var(--muted);white-space:nowrap;letter-spacing:-.01em;}
+  .hero-part-label .dot{width:6px;height:6px;}
+  .hero-part.p-living .dot{background:#4ade80;}
+  .hero-part.p-fixed .dot{background:#60a5fa;}
+  .hero-part.p-business .dot{background:#c084fc;}
+  .hero-part-amt{display:block;margin-top:4px;font-size:clamp(11px, 3.05vw, 13px);font-weight:800;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);}
+  .hero-part-amt em{font-style:normal;font-size:.85em;font-weight:700;margin-left:1px;letter-spacing:0;color:var(--muted);}
 
   /* ---------- 메인 CTA ---------- */
   .cta{
@@ -203,9 +213,10 @@
   .lr-sub{display:block;margin-top:3px;font-size:11.5px;color:var(--muted-2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
   .cls{height:32px;padding:0 11px;border-radius:999px;font-size:11.5px;font-weight:800;border:1px solid;white-space:nowrap;flex:0 0 auto;}
   .cls.c-living{color:var(--green-2);background:var(--green-bg);border-color:rgba(34,197,94,.36);}
-  .cls.c-special{color:var(--yellow);background:var(--yellow-bg);border-color:rgba(245,195,66,.4);}
+  .cls.c-fixed{color:#93c5fd;background:rgba(96,165,250,.15);border-color:rgba(96,165,250,.42);}
   .cls.c-business{color:var(--purple-2);background:rgba(181,140,255,.14);border-color:rgba(181,140,255,.42);}
-  .cls.c-transfer{color:#cbd5e1;background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.32);}
+  .cls.c-special{color:#cbd5e1;background:rgba(148,163,184,.13);border-color:rgba(148,163,184,.34);}
+  .cls.c-transfer{color:#94a3b8;background:transparent;border-color:rgba(100,116,139,.55);}
 
   /* ---------- 설정 탭 ---------- */
   .card{margin-top:12px;padding:16px;border-radius:18px;background:var(--card);border:1px solid var(--line);}
@@ -316,7 +327,8 @@
   .rs-hint{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin:16px 2px 0;font-size:12px;color:var(--muted-2);}
   .rs-list{margin-top:8px;display:flex;flex-direction:column;gap:6px;}
   .rs-row{display:flex;align-items:center;border-radius:13px;background:var(--card);border:1px solid var(--line);overflow:hidden;}
-  .rs-row.c-special{border-color:rgba(245,195,66,.35);}
+  .rs-row.c-special{border-color:rgba(148,163,184,.32);}
+  .rs-row.c-fixed{border-color:rgba(96,165,250,.4);}
   .rs-row.c-business{border-color:rgba(181,140,255,.38);}
   .rs-row-main{flex:1;min-width:0;display:flex;align-items:center;gap:8px;padding:10px 12px;text-align:left;}
   .rs-row-main:active{background:var(--card-2);}
@@ -326,9 +338,10 @@
   .rs-amt.cancel{color:var(--red-2);text-decoration:line-through;}
   .rs-chip{flex:0 0 auto;height:26px;padding:0 9px;border-radius:999px;display:inline-flex;align-items:center;font-size:11px;font-weight:800;border:1px solid;}
   .rs-chip.c-living{color:var(--muted);background:var(--card-2);border-color:var(--line-2);}
-  .rs-chip.c-special{color:var(--yellow);background:var(--yellow-bg);border-color:rgba(245,195,66,.45);}
+  .rs-chip.c-fixed{color:#93c5fd;background:rgba(96,165,250,.16);border-color:rgba(96,165,250,.5);}
+  .rs-chip.c-special{color:#cbd5e1;background:rgba(148,163,184,.14);border-color:rgba(148,163,184,.4);}
   .rs-chip.c-business{color:var(--purple-2);background:rgba(181,140,255,.16);border-color:rgba(181,140,255,.5);}
-  .rs-chip.c-transfer{color:#cbd5e1;background:rgba(148,163,184,.12);border-color:rgba(148,163,184,.32);}
+  .rs-chip.c-transfer{color:#94a3b8;background:rgba(148,163,184,.08);border-color:rgba(100,116,139,.45);}
   .sheet-foot .link-btn{display:block;width:100%;text-align:center;}
 
   /* 거래 편집 시트 */
@@ -337,12 +350,13 @@
   .efield{margin-top:13px;}
   .efield > label{display:block;margin-bottom:6px;font-size:12px;font-weight:700;color:var(--muted);}
   .e2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
-  .chips{display:flex;gap:6px;}
-  .chip{flex:1;min-width:0;height:42px;border-radius:12px;background:var(--card-2);border:1px solid var(--line-2);color:var(--muted);font-size:12.5px;font-weight:700;white-space:nowrap;}
+  .chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;}
+  .chip{min-width:0;height:42px;padding:0 2px;border-radius:12px;background:var(--card-2);border:1px solid var(--line-2);color:var(--muted);font-size:11.5px;font-weight:700;white-space:nowrap;letter-spacing:-.02em;}
   .chip.on.c-living{background:var(--green-bg);border-color:rgba(34,197,94,.5);color:var(--green-2);font-weight:800;}
-  .chip.on.c-special{background:var(--yellow-bg);border-color:rgba(245,195,66,.5);color:var(--yellow);font-weight:800;}
+  .chip.on.c-fixed{background:rgba(96,165,250,.18);border-color:rgba(96,165,250,.55);color:#93c5fd;font-weight:800;}
   .chip.on.c-business{background:rgba(181,140,255,.16);border-color:rgba(181,140,255,.52);color:var(--purple-2);font-weight:800;}
-  .chip.on.c-transfer{background:rgba(148,163,184,.15);border-color:rgba(148,163,184,.45);color:#e2e8f0;font-weight:800;}
+  .chip.on.c-special{background:rgba(148,163,184,.16);border-color:rgba(148,163,184,.46);color:#e2e8f0;font-weight:800;}
+  .chip.on.c-transfer{background:rgba(100,116,139,.16);border-color:rgba(100,116,139,.5);color:#cbd5e1;font-weight:800;}
   .eactions{display:flex;gap:8px;margin-top:16px;}
   .eactions .btn{flex:1;}
 
@@ -577,8 +591,8 @@
 <div id="dialogRoot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="./config.js?v=18"></script>
-<script src="./core.js?v=18"></script>
-<script src="./app.js?v=18"></script>
+<script src="./config.js?v=19"></script>
+<script src="./core.js?v=19"></script>
+<script src="./app.js?v=19"></script>
 </body>
 </html>

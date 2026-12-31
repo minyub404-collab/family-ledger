@@ -1,6 +1,13 @@
 ══════════════════════════════════════════════════════════════════════
- MYS가계부 v18 — Firestore 보안 규칙 (rules_version '2') · 그대로 붙여넣기용
+ MYS가계부 v19 — Firestore 보안 규칙 (rules_version '2') · 그대로 붙여넣기용
 ══════════════════════════════════════════════════════════════════════
+
+■ v19에서 바뀐 점 (꼭 다시 게시하세요!)
+  · 거래 분류에 '고정비'(cls == 'fixed')가 새로 생겼습니다.
+    → validTx(d)의 cls 허용 목록에 d.cls == 'fixed'를 추가했습니다.
+    → v18 규칙을 그대로 두면 고정비로 저장할 때 permission-denied가 납니다.
+    → Firestore Database → 규칙 탭에 이 파일 규칙 본문 전체를 다시 붙여넣고 '게시'하세요.
+    → 나머지 규칙·경로·필드는 v18과 같습니다.
 
 ■ 적용 방법 (MY님·YS님 두 분 모두 같은 Firebase 프로젝트를 씁니다)
   1. Firebase 콘솔 → 프로젝트 family-ledger-a3fa5
@@ -71,7 +78,7 @@ service cloud.firestore {
         && d.accountId is string && d.accountId.size() > 0 && d.accountId.size() <= 40
         && d.merchant is string && d.merchant.size() > 0 && d.merchant.size() <= 60
         && isInt(d.amount) && d.amount > 0 && d.amount <= 999999999999
-        && (d.cls == 'living' || d.cls == 'special' || d.cls == 'business' || d.cls == 'transfer')
+        && (d.cls == 'living' || d.cls == 'fixed' || d.cls == 'business' || d.cls == 'transfer' || d.cls == 'special')
         && isBool(d.isCancel) && isBool(d.isTransfer)
         && (d.who == 'my' || d.who == 'wife')
         && d.note is string && d.note.size() <= 80
