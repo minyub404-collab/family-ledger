@@ -1,6 +1,7 @@
-/* MYS가계부 v17 — 오프라인 캐시 Service Worker
+/* MYS가계부 v18 — 오프라인 캐시 Service Worker
  * 전략: 같은 origin GET 요청은 network-first(온라인이면 항상 최신 응답 + 캐시 갱신),
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
+ * v18: Firebase 실시간 부부 동기화 연결(family-ledger-a3fa5) — config.js firebaseConfig 반영 · 설정 → 공유·백업에 '실시간 동기화' 상태·가정 ID 복사·Firestore 안내 · 전 파일 ?v=18
  * v17: 카드·계좌 시트 거래 줄 본체 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지 탭 → 분류 순환(cycleCls) · 저장·삭제 후 원래 시트 복귀 · 전 파일 ?v=17
  * v16: '스마트출금' 마트 오탐 수정(core.js) · 카드·계좌 시트 헤더 이름 말줄임 수정(top) · 전 파일 ?v=16
  * v15: 홈 카드·계좌 행 iOS 스타일 스와이프 삭제(왼쪽으로 쓱 → 빨간 삭제 버튼 → 확인 다이얼로그) · 이체 줄 탭 → 생활 되살리기 · 전 파일 ?v=15
@@ -13,29 +14,29 @@
  *     구버전 index.html + 신버전 app.js 엇박자를 없앤다.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v17';
+const CACHE_NAME = 'family-ledger-v18';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './config.js?v=17',
-  './core.js?v=17',
-  './app.js?v=17',
+  './config.js?v=18',
+  './core.js?v=18',
+  './app.js?v=18',
   './manifest.json',
-  './icon-180.png?v=17',
-  './icon-192.png?v=17',
-  './icon-512.png?v=17',
-  './favicon.svg?v=17',
-  './logos/kb.svg?v=17',
-  './logos/hana.svg?v=17',
-  './logos/hyundaicard.svg?v=17',
-  './logos/kbank.svg?v=17',
-  './logos/samsungcard.svg?v=17',
-  './logos/shinhan.svg?v=17',
-  './logos/woori.svg?v=17',
-  './logos/kakaobank.svg?v=17',
-  './logos/toss.svg?v=17',
-  './logos/nh.svg?v=17',
-  './logos/lotte.svg?v=17'
+  './icon-180.png?v=18',
+  './icon-192.png?v=18',
+  './icon-512.png?v=18',
+  './favicon.svg?v=18',
+  './logos/kb.svg?v=18',
+  './logos/hana.svg?v=18',
+  './logos/hyundaicard.svg?v=18',
+  './logos/kbank.svg?v=18',
+  './logos/samsungcard.svg?v=18',
+  './logos/shinhan.svg?v=18',
+  './logos/woori.svg?v=18',
+  './logos/kakaobank.svg?v=18',
+  './logos/toss.svg?v=18',
+  './logos/nh.svg?v=18',
+  './logos/lotte.svg?v=18'
 ];
 
 self.addEventListener('install', (event) => {

@@ -1,6 +1,8 @@
-# MYS가계부 v17 (family-ledger)
+# MYS가계부 v18 (family-ledger)
 
 부부 2인 전용 **월말 결산 가계부 PWA**입니다. 단일 정적 사이트(HTML/CSS/JS)라 GitHub Pages에 그대로 올릴 수 있고, 아이폰 Safari에서 **공유 → 홈 화면에 추가**로 앱처럼 열 수 있습니다.
+
+**v18 한 줄 요약: Firebase 실시간 부부 동기화를 켰습니다 — `config.js`에 실제 프로젝트 `family-ledger-a3fa5`의 공개 웹 설정(`firebaseConfig`)을 넣고, `familyCodeHash`는 빈 문자열로 두어 앱 첫 화면에서 부부가 정한 가족 비밀번호의 SHA-256 앞 20자리가 가정 ID(`householdId`)가 되게 했습니다(두 기기에 같은 비밀번호 = 같은 가정 ID = 같은 장부 실시간 동기화). ⚙ 설정 → 공유·백업에 **`실시간 동기화` 상태 줄**(연결됨 · 연결 중 · 대기 · 오프라인/지연), **가정 ID 표시·복사** 버튼, Firestore Database/규칙 게시 전에는 `permission-denied` 대신 **깔끔한 설정 안내**(Firestore Database 만들기 → `FIRESTORE_RULES.txt` 규칙 붙여넣고 게시)를 보여 줍니다. `FIRESTORE_RULES.txt`는 `app.js`가 실제로 쓰는 경로·필드와 100% 맞춰(confirms의 `sample` 선택, meta/settings 부분 merge 허용) **가정 ID 자리표시자 없이 그대로 복사·붙여넣기만** 하면 되게 고쳤습니다. `sw.js` `family-ledger-v18`, 전 파일 `?v=18`, `APP_VERSION = 18.0.0`.
 
 **v17 한 줄 요약: 카드·계좌 바텀시트(`전체`·`카테고리별` 펼침 목록 둘 다)의 거래 줄을 역할 분리 — **왼쪽 본체(날짜·상호·금액)를 탭하면 거래 수정 시트(`openTxSheet`)가 열려 상호·날짜·금액·분류·메모 수정과 삭제가 전부 가능**하고, **오른쪽 분류 배지(`생활`/`제외`/`사업`/`이체`)를 탭하면 기존처럼 분류가 `생활 → 제외 → 사업 → 생활`(이체 줄은 `생활`로)`로 순환**한다(합계 즉시 재계산). 수정 시트를 저장·삭제·닫기(✕·배경 탭)하면 원래 보던 카드·계좌 시트(`kind: 'acct'`)로 자연스럽게 돌아오고, 그 사이 시트 총액·홈 순 생활비가 바로 갱신된다. 취소·환불 줄(`취소`)도 본체를 탭하면 수정 시트가 열린다. `sw.js` `family-ledger-v17`, 전 파일 `?v=17`, `APP_VERSION = 17.0.0`.
 
@@ -25,8 +27,8 @@
 - **v8 카테고리 시트**: 홈의 카드·계좌 행(예: `현대카드 2,068,440원 ✓`)을 누르면 바텀시트가 열립니다 — 헤더에 카드 이름·귀속 월·총액·`✓`(또는 `차이`) 배지, `카테고리별`(기본) | `전체` 세그먼트. `카테고리별`은 상호·메모 키워드로 자동 분류(기존에 담아 둔 거래도 바로 분류, 수동 `category`가 있으면 우선)한 카테고리를 금액 큰 순으로 `아이콘 이름 · N건 · 금액 · 비율 바 · %`로 보여 주고, 카테고리 행을 누르면 거래 줄이 펼쳐집니다. v17부터 거래 줄은 **왼쪽 본체(날짜·상호·금액) 탭 → 거래 수정 시트**, **오른쪽 분류 배지 탭 → `생활 → 제외 → 사업` 순환(합계 즉시 반영)**, 하단에 `닫기`와 `내역 탭에서 자세히 보기` 링크, v14부터 그 사이에 `이번 달 내역 삭제`(확인 후 이번 달 거래·기준 명세만 삭제), v15부터 홈 행을 왼쪽으로 스와이프해도 빨간 `삭제` 버튼으로 같은 삭제
 - **설정 탭 카드 3개**: ① Gemini API 키(`✓ 연결됨 (자동 인식 중)` 배지, 키 변경/삭제, 모델·보안·발급 안내는 접기) ② 계좌·카드 & 하나은행 실적(접기) ③ 공유·백업(Firebase 상태 한 줄, JSON 백업/복원, CSV, 샘플, 초기화, CSV 붙여넣기는 접기)
 - **기존 데이터 그대로 호환**: localStorage 키(`family_ledger_*_v2`)와 Firestore 경로·스키마(`entries`·`statements`·`confirms`·`meta/settings`) 동일. 이미 저장한 Gemini 키(`family_ledger_gemini_key_v2` / `geminiApiKey`)를 그대로 읽습니다
-- **모드**: `config.js`의 `firebaseConfig`가 비어 있으면 `로컬 저장 모드`(localStorage), 채우면 `실시간 부부 공유 모드`(Firestore)
-- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v17`)
+- **모드**: `config.js`의 `firebaseConfig`가 비어 있으면 `로컬 저장 모드`(localStorage), 채우면 `실시간 부부 공유 모드`(Firestore). v18부터 `firebaseConfig`가 채워져 있어 앱 첫 화면에서 정한 가족 비밀번호로 실시간 동기화를 연결합니다(Firestore Database·규칙 게시 전에는 설정에 안내 표시)
+- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v18`)
 
 ## 파일 구성
 
@@ -36,7 +38,7 @@
 | `config.js` | 공개 설정 (Firebase 설정, 가족 코드 해시, 앱 이름). **비밀번호 원문·API 키·개인정보 금지** |
 | `core.js` | DOM 없는 순수 로직 (합계 대조 검증, 중복·취소·이체 감지, 결산 계산, v8 자동 카테고리 분류 `inferCategory`·묶음 집계 `groupByCategory`, CSV 파서, Gemini JSON 정규화, v4 자동 판별 `guessIssuer`·`guessMonth`·`matchAccount`·`normalizeAiV4`, 백업, 가상 샘플 데이터) |
 | `app.js` | 3개 탭(홈·내역·설정) 렌더링, v8 카드·계좌 카테고리 시트, 잠금, 로컬/Firestore 저장소, 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기 |
-| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v17'`) |
+| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v18'`) |
 | `logos/*.svg` | v12 카드·은행 실제 로고 타일 11종 (48×48 라운드 타일 SVG, 로컬 번들) |
 | `manifest.json` | PWA 매니페스트 |
 | `icon-180.png` / `icon-192.png` / `icon-512.png` | 홈 화면 아이콘 (v13: 흰 바탕 + 하트) |
@@ -46,7 +48,7 @@
 
 ## 1. 로컬 미리보기 (지금 상태 그대로)
 
-`config.js`의 `firebaseConfig: null`, `familyCodeHash: ""` 상태에서는 그냥 열면 됩니다.
+`config.js`에는 실제 프로젝트 `family-ledger-a3fa5`의 `firebaseConfig`가 들어 있고 `familyCodeHash: ""` 상태입니다. 로컬 서버로 열어도 첫 화면에서 정한 가족 비밀번호로 실시간 동기화를 시도하며, Firebase 규칙을 게시하기 전에는 ⚙ 설정 → 공유·백업에 설정 안내가 표시됩니다.
 
 ```
 cd family-ledger-site
@@ -99,21 +101,22 @@ python3 -m http.server 8000
 5. **내역** 탭: 검색, 월별 목록, 분류 칩 1탭 전환, 행을 누르면 수정·삭제 시트
 6. **홈**에서 카드·계좌 행을 누르면 **카테고리별 시트** — 금액 큰 순 카테고리, 톡 누르면 거래 펼침, 줄을 누르면 분류 순환
 
-## 4. Firebase 실시간 부부 공유 설정 (초간단)
+## 4. Firebase 실시간 부부 공유 설정 (v18 — 이미 config.js 연결됨)
 
-1. **Firebase 콘솔**(https://console.firebase.google.com) → 프로젝트 추가
-2. 프로젝트 설정 → 내 앱 → 웹 앱(`</>`) 등록 → SDK 설정의 `firebaseConfig` 객체를 복사해 `config.js`의 `firebaseConfig`에 붙여넣기
-   - Firebase 웹 설정 값은 공개되어도 되는 식별자입니다. (실제 보호는 Firestore 규칙으로 합니다)
-3. 빌드 → **Firestore Database** 만들기 → 프로덕션 모드
-4. **가족 코드 정하기**: 부부가 함께 쓸 코드(8자 이상 권장)의 SHA-256 해시를 만듭니다.
+`config.js`의 `firebaseConfig`에는 실제 프로젝트 `family-ledger-a3fa5`의 공개 웹 설정이 들어 있고, `familyCodeHash`는 빈 문자열 `""`입니다.
 
-   ```
-   python3 -c "import hashlib; print(hashlib.sha256(input().encode()).hexdigest())"
-   ```
-
-   → 코드를 입력하고 Enter → 나온 64자리 값을 `config.js`의 `familyCodeHash`에 붙여넣습니다. (평문 코드는 어디에도 저장하지 않습니다.)
-5. 해시 앞 20자리가 **가정 ID(householdId)** 입니다. `FIRESTORE_RULES.txt`의 `YOUR_HOUSEHOLD_ID` 자리에 넣고, Firestore → 규칙 탭에 붙여넣고 게시합니다. (앱 ⚙ 설정 → 가정 ID에서도 확인·복사 가능)
-6. 두 기기에서 같은 가족 코드로 입장 → ⚙ 설정 → Firebase 공유 상태가 **실시간 부부 공유 모드**인지 확인
+1. **Firestore Database 만들기**: Firebase 콘솔(https://console.firebase.google.com) → 프로젝트 `family-ledger-a3fa5` → Build → **Firestore Database** → 데이터베이스 만들기 → **프로덕션 모드**
+2. **규칙 게시**: Firestore Database → **규칙(Rules)** 탭 → `FIRESTORE_RULES.txt`의 '아래부터 규칙 본문' 다음 줄부터 끝까지를 **그대로** 붙여넣고 **게시(Publish)**
+   - 규칙은 가정 ID를 20자리 16진수(`^[0-9a-f]{20}$`)로만 허용하고, 앱이 실제로 쓰는 경로·필드(`entries`·`statements`·`confirms`·`meta/settings`)만 허용합니다. 따로 고칠 자리표시자는 없습니다.
+3. **가족 비밀번호 정하기**: 앱 첫 화면에서 부부가 함께 쓸 가족 비밀번호(8자 이상 권장)를 정합니다. 이 비밀번호의 SHA-256 앞 20자리가 **가정 ID(householdId)** 이고, 평문 비밀번호는 서버·코드·GitHub에 저장되지 않습니다(그 기기 브라우저 localStorage에 해시만).
+4. **두 기기 연결**: 두 기기(MY님·YS님) 모두 같은 가족 비밀번호를 넣습니다 → ⚙ 설정 → 공유·백업에서 두 기기의 **가정 ID**가 같은지 확인하고 상태 줄이 `실시간 동기화 연결됨 · family-ledger-a3fa5`인지 봅니다.
+5. **기존 데이터 옮기기 (JSON 백업 → 복원)**:
+   - 기존 데이터가 있는 기기(로컬 모드로 쓰던 기기)를 먼저 새 버전으로 열어 ⚙ 설정 → 공유·백업 → **JSON 백업** → `MYS가계부-backup-YYYY-MM-DD.json` 저장
+   - 같은 기기에서 **JSON 복원**으로 그 파일을 고르고 [복원] → Firestore에 모두 올라가 두 번째 기기에 실시간으로 나타납니다
+   - 두 번째 기기는 같은 비밀번호로 입장만 하면 됩니다(복원이 이미 끝난 뒤라면 그대로 따라옴; 혹시 따로 넣고 싶으면 같은 JSON 파일로 복원).
+   - 백업 파일에는 가족 비밀번호·Gemini API 키가 들어가지 않습니다.
+   - 혹시 JSON 백업을 미처 받지 못한 채 새 버전(v18)을 열어 예전 내역이 사라져 보여도, Firestore 장부가 비어 있으면 ⚙ 설정 → 공유·백업에 **`예전 내역 N건 Firestore로 올리기`** 버튼이 나타납니다(이 기기 `localStorage`에 남은 예전 로컬 내역을 확인 후 한 번 누르면 Firestore로 올라감).
+6. 게시 직후에도 `실시간 동기화 대기`가 보이면 Firestore Database가 실제로 만들어졌는지 확인하고 앱을 다시 열어 보세요.
 
 ### 데이터 구조 (Firestore)
 
@@ -138,11 +141,11 @@ ledgers/{householdId}/meta/settings
 
 - **Gemini API 키**: 저장돼 있으면 `✓ 연결됨 (자동 인식 중)` 배지 + `새 키로 바꾸려면 붙여넣기` 칸 + `키 변경`/`삭제`. 모델·보안 안내·Google AI Studio 발급 링크는 `모델 · 보안 · 무료 키 발급` 접기 안에 숨김
 - **계좌·카드 & 하나은행 실적**: `계좌·카드 관리 · 하나은행 실적 목표` 접기 안에서 기본 `K뱅크 · 국민 · 현대카드 · 하나은행 · 삼성카드 · YS 계좌 · 고정비·기타` 이름 수정·추가·삭제, 하나은행 목표액(0원이면 홈 게이지 숨김)
-- **공유·백업**: Firebase 상태 한 줄(로컬 저장 모드 / 부부 공유 연결됨), JSON 백업/복원(키 미포함), CSV 내보내기, 샘플 불러오기, 전체 초기화. `고급: CSV·텍스트 붙여넣기로 줄 추가`는 접기 안에 숨김
+- **공유·백업**: Firebase 상태 한 줄(`실시간 동기화 연결됨 · family-ledger-a3fa5` / 연결 중 / 대기 / 오프라인), 가정 ID + 복사 버튼, 규칙 게시 전 안내(Firestore Database 만들기 → 규칙 붙여넣고 게시), JSON 백업/복원(키 미포함), CSV 내보내기, 샘플 불러오기, 전체 초기화. `고급: CSV·텍스트 붙여넣기로 줄 추가`는 접기 안에 숨김
 
 ## 7. 보안 · 개인정보 주의
 
 - 이 저장소에는 **실제 가족 비밀번호, API 키, 개인정보, 실제 잔액이 전혀 들어 있지 않습니다.**
 - Gemini API 키는 오직 사용자의 브라우저 `localStorage`에만 있고, 백업 JSON에도 포함되지 않습니다.
 - 샘플 데이터의 상호(`가온마트(가상)` 등)와 금액은 모두 가상입니다.
-- 가족 코드 잠금은 앱 화면의 잠금입니다. Firestore 데이터 보호는 `FIRESTORE_RULES.txt`의 규칙(우리 가정 ID만 허용)으로 설정하세요.
+- 가족 코드 잠금은 앱 화면의 잠금입니다. Firestore 데이터 보호는 `FIRESTORE_RULES.txt`의 규칙(20자리 16진수 가정 ID 경로만 허용 + 문서 형식 검사)으로 설정하세요.

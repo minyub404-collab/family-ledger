@@ -1,4 +1,5 @@
-/* MYS가계부 v17 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v18 — 파일만 올리면 알아서 척척척
+ * v18: Firebase 실시간 부부 동기화 연결(family-ledger-a3fa5) — config.js에 firebaseConfig 반영(가족 비밀번호는 첫 화면에서 정하고 SHA-256 앞 20자리가 가정 ID) · 설정 → 공유·백업에 '실시간 동기화' 상태·가정 ID 복사·Firestore 안내 표시 · 규칙 게시 전 permission-denied·연결 지연은 깔끔한 안내로 표시 · 캐시 family-ledger-v18
  * v17: 카드·계좌 시트 거래 줄 역할 분리 — 왼쪽 본체(날짜·상호·금액) 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지(생활/제외/사업/이체) 탭 → 분류 순환(cycleCls) · 저장·삭제 후 원래 카드·계좌 시트로 복귀 · 캐시 family-ledger-v17
  * v16: '스마트출금'의 '마트' 오탐 수정(core.js inferCategory) · 카드·계좌 시트 헤더 '국민은행 ✎ 2026년 12월' 말줄임 수정(.acct-h-title flex:1 1 auto) · 캐시 family-ledger-v16
  * v15: 홈 카드·계좌 행 iOS 스타일 스와이프 삭제(왼쪽으로 쓱 → 빨간 '삭제' 버튼 → 확인 다이얼로그 → 이번 달 내역 삭제) · 이체 자동 분류 줄을 탭하면 생활로 되살리기(취소·환불만 고정) · 캐시 family-ledger-v15
@@ -28,7 +29,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '17.0.0';
+  var APP_VERSION = '18.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -78,6 +79,8 @@
     sync: {
       status: IS_FIREBASE ? 'connecting' : 'local',
       error: '',
+      slow: false,
+      timer: null,
       projectId: FB_CONFIG ? String(FB_CONFIG.projectId || '') : ''
     }
   };
@@ -153,8 +156,12 @@
     var setup = mode === 'setup';
     document.getElementById('lockTitle').textContent = APP_TITLE;
     document.getElementById('lockSub').textContent = setup
-      ? '부부만 쓰는 가계부예요. 먼저 공유 비밀번호(가족 코드)를 정해 주세요.'
-      : '부부만 아는 공유 비밀번호를 입력해 주세요.';
+      ? (IS_FIREBASE
+          ? '부부가 함께 쓸 가족 비밀번호를 정해 주세요. 두 기기에 같은 비밀번호를 넣으면 같은 장부로 실시간 연결돼요.'
+          : '부부만 쓰는 가계부예요. 먼저 공유 비밀번호(가족 코드)를 정해 주세요.')
+      : (IS_FIREBASE
+          ? '두 기기에 같은 가족 비밀번호를 넣으면 같은 장부로 실시간 연결돼요.'
+          : '부부만 아는 공유 비밀번호를 입력해 주세요.');
     document.getElementById('lockSetupExtra').hidden = !setup;
     document.getElementById('lockSubmitBtn').textContent = setup ? '시작하기' : '입장';
     document.getElementById('lockCodeLabel').textContent = setup ? '새 가족 비밀번호' : '가족 비밀번호';
@@ -162,7 +169,9 @@
     document.getElementById('lockCodeInput').value = '';
     document.getElementById('lockCode2Input').value = '';
     document.getElementById('lockFoot').textContent = setup
-      ? '이 비밀번호는 이 브라우저에만 저장돼요. 부부가 같은 비밀번호를 쓰면 돼요.'
+      ? (IS_FIREBASE
+          ? '이 비밀번호는 이 브라우저에만 저장되고, 비밀번호로 가정 ID가 만들어져요. 두 기기(MY·YS)에 같은 비밀번호를 넣으면 같은 장부를 봐요.'
+          : '이 비밀번호는 이 브라우저에만 저장돼요. 부부가 같은 비밀번호를 쓰면 돼요.')
       : '성공하면 이 기기에 기억해 다음부터는 바로 열려요.';
     document.getElementById('lockMsg').textContent = (CONFIG_HASH_RAW && !CONFIG_HASH)
       ? 'config.js의 familyCodeHash가 64자리 SHA-256 해시 형식이 아니에요. 형식을 확인해 주세요.' : '';
@@ -213,6 +222,8 @@
   function enterApp(hash) {
     state.unlocked = true;
     state.householdId = C.deriveHouseholdId(hash);
+    state.sync.status = IS_FIREBASE ? 'connecting' : 'local';
+    state.sync.error = ''; state.sync.slow = false;
     document.getElementById('lockScreen').hidden = true;
     document.body.classList.remove('locked');
     document.getElementById('app').hidden = false;
@@ -431,13 +442,39 @@
     if (t.category && C.normalizeCategory(t.category)) out.category = t.category;
     return out;
   }
+  // v18: Firebase 오류 코드를 사용자에게 보여 줄 깔끔한 상태로 바꿉니다.
+  //  · permission-denied / not-found → Firestore Database 생성·규칙 게시 전 상태(need-setup)
+  //  · unavailable / 네트워크 실패 → 오프라인
+  function mapSyncError(err) {
+    var code = (err && err.code) ? String(err.code) : '';
+    var raw = String((err && err.message) || err || '');
+    var low = raw.toLowerCase();
+    if (code === 'permission-denied' || low.indexOf('permission') !== -1 || low.indexOf('insufficient') !== -1 || low.indexOf('access_denied') !== -1) {
+      return { status: 'need-setup', error: '' };
+    }
+    if (code === 'not-found' || code === 'failed-precondition' || low.indexOf('does not exist') !== -1 || low.indexOf('not found') !== -1) {
+      return { status: 'need-setup', error: '' };
+    }
+    if (code === 'unavailable' || code === 'deadline-exceeded' || low.indexOf('offline') !== -1 || low.indexOf('network') !== -1 || low.indexOf('failed to fetch') !== -1) {
+      return { status: 'offline', error: '' };
+    }
+    return { status: 'error', error: (code ? code + ' — ' : '') + (raw || '알 수 없는 오류') };
+  }
+  function clearSyncTimer() {
+    if (state.sync.timer) { try { clearTimeout(state.sync.timer); } catch (e) {} state.sync.timer = null; }
+  }
   function firebaseWriteError(err) {
-    var code = (err && err.code) ? err.code : '';
-    var msg = code === 'permission-denied'
-      ? 'Firebase 쓰기 권한이 없어요. FIRESTORE_RULES.txt 규칙을 확인해 주세요.'
-      : ('저장하지 못했어요' + (code ? ' (' + code + ')' : ''));
-    state.sync.status = 'error';
-    state.sync.error = msg;
+    var code = (err && err.code) ? String(err.code) : '';
+    var msg;
+    if (code === 'permission-denied' || code === 'not-found') {
+      state.sync.status = 'need-setup';
+      state.sync.slow = false;
+      msg = 'Firestore 규칙 게시 전이라 저장되지 않았어요 — 설정 → 공유·백업 안내를 확인해 주세요.';
+    } else {
+      state.sync.status = 'error';
+      state.sync.error = '저장하지 못했어요' + (code ? ' (' + code + ')' : '') + '. 잠시 후 다시 시도해 주세요.';
+      msg = state.sync.error;
+    }
     showToast(msg);
     renderAll();
   }
@@ -465,17 +502,31 @@
     function stDoc(key) { return fs.doc(db, 'ledgers', hid, 'statements', key); }
     function cfDoc(month) { return fs.doc(db, 'ledgers', hid, 'confirms', month); }
     function metaDoc() { return fs.doc(db, 'ledgers', hid, 'meta', 'settings'); }
+    function markConnected() {
+      state.sync.status = 'connected'; state.sync.error = ''; state.sync.slow = false;
+      clearSyncTimer();
+    }
     function onErr(err) {
-      state.sync.status = 'error';
-      state.sync.error = (err && err.code ? err.code + ' — ' : '') + String((err && err.message) || err);
+      var m = mapSyncError(err);
+      state.sync.status = m.status;
+      state.sync.error = m.error;
+      state.sync.slow = false;
+      clearSyncTimer();
       emit();
     }
     return {
-      mode: 'firebase',
+      mode: 'firestore',
       start: function (cb) {
         listener = cb;
         state.sync.status = 'connecting';
         state.sync.error = '';
+        state.sync.slow = false;
+        clearSyncTimer();
+        // v18: 연결이 12초 넘게 '연결 중'에 머물면(설정 전·방화벽 등) 지연 안내로 바꿔 준다.
+        state.sync.timer = setTimeout(function () {
+          state.sync.timer = null;
+          if (state.sync.status === 'connecting') { state.sync.status = 'slow'; emit(); }
+        }, 12000);
         Promise.all([
           dynamicImport(FIREBASE_SDK + 'firebase-app.js'),
           dynamicImport(FIREBASE_SDK + 'firebase-firestore.js')
@@ -491,7 +542,7 @@
               if (t) arr.push(t);
             });
             txs = arr;
-            if (snap.metadata && snap.metadata.fromCache === false) { state.sync.status = 'connected'; state.sync.error = ''; }
+            if (snap.metadata && snap.metadata.fromCache === false) markConnected();
             emit();
           }, onErr));
 
@@ -505,7 +556,7 @@
               map[C.stmtKey(v.month, v.accountId)] = { total: Math.min(total, C.MAX_AMOUNT), updatedAt: Number(v.updatedAt) || 0, sample: !!v.sample };
             });
             statements = map;
-            if (snap.metadata && snap.metadata.fromCache === false) { state.sync.status = 'connected'; state.sync.error = ''; }
+            if (snap.metadata && snap.metadata.fromCache === false) markConnected();
             emit();
           }, onErr));
 
@@ -518,6 +569,7 @@
               if (myAt > 0 || wifeAt > 0) map[v.month] = { myAt: myAt, wifeAt: wifeAt, sample: !!v.sample };
             });
             confirms = map;
+            if (snap.metadata && snap.metadata.fromCache === false) markConnected();
             emit();
           }, onErr));
 
@@ -529,7 +581,7 @@
               var ht = Math.round(Number(data.hanaTarget) || 0);
               settings = { hanaTarget: (isFinite(ht) && ht > 0) ? Math.min(ht, C.MAX_AMOUNT) : 0 };
             }
-            if (snap.metadata && snap.metadata.fromCache === false) { state.sync.status = 'connected'; state.sync.error = ''; }
+            if (snap.metadata && snap.metadata.fromCache === false) markConnected();
             emit();
           }, onErr));
         }).catch(onErr);
@@ -537,6 +589,7 @@
       stop: function () {
         unsubs.forEach(function (u) { try { u(); } catch (e) {} });
         unsubs = [];
+        clearSyncTimer();
       },
       data: function () {
         return {
@@ -732,7 +785,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '17';
+  var LOGO_VER = '18';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -1334,6 +1387,26 @@
     downloadText(APP_TITLE + '-backup-' + C.todayYMD(new Date()) + '.json', JSON.stringify(data, null, 2), 'application/json');
     showToast('JSON 백업을 저장했어요');
   }
+  // v18: 설정에 보이는 가정 ID를 클립보드로 복사(실패 시 예전 방식으로 한 번 더)
+  function copyHouseholdId() {
+    var t = state.householdId || '';
+    if (!t) { showToast('가정 ID가 아직 없어요'); return; }
+    function done() { showToast('가정 ID를 복사했어요'); }
+    function fallback() {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = t; ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed'; ta.style.left = '-9999px'; ta.style.top = '0';
+        document.body.appendChild(ta); ta.select();
+        var ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (ok) done(); else showToast('가정 ID를 복사하지 못했어요');
+      } catch (e) { showToast('가정 ID를 복사하지 못했어요'); }
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(t).then(done, fallback);
+    } else fallback();
+  }
   function loadSample() {
     var mk = monthKeyNow();
     var sample = C.buildSampleData(mk);
@@ -1443,11 +1516,65 @@
     if (m !== String(raw || '').trim()) lsSet(LS.geminiModel, m);
     return m;
   }
+  // v18: Firebase 모드로 바뀐 뒤 이 기기의 localStorage에만 남아 있는 예전(로컬) 내역 구제 안내
+  //  · Firestore 장부가 비어 있고(state.txs 0) 예전 로컬 내역이 있을 때만 보입니다.
+  function loadLegacyLocal() {
+    var txs = loadLocalTxs();
+    if (!txs.length) return null;
+    return {
+      txs: txs, accounts: loadLocalAccounts(), statements: loadLocalStatements(),
+      confirms: loadLocalConfirms(), settings: loadLocalSettings()
+    };
+  }
+  function localRescueHtml() {
+    if (!IS_FIREBASE || state.txs.length > 0) return '';
+    var legacy = loadLegacyLocal();
+    if (!legacy) return '';
+    return '<div class="sync-guide">' +
+      '이 기기에 예전(로컬 저장) 내역 <b>' + legacy.txs.length + '건</b>이 남아 있어요. ' +
+      'Firestore 장부가 비어 있을 때 한 번 올리면 두 기기에 함께 나타나요.' +
+      '<div class="btn-row" style="margin-top:8px"><button type="button" class="btn soft sm" data-action="migrate-local">예전 내역 ' + legacy.txs.length + '건 Firestore로 올리기</button></div>' +
+      '</div>';
+  }
   function syncLine() {
     if (!IS_FIREBASE) return { cls: 'local', text: '로컬 저장 모드 · 이 기기에만 저장돼요' };
-    if (state.sync.status === 'connected') return { cls: 'connected', text: '부부 공유 연결됨 · ' + state.sync.projectId };
-    if (state.sync.status === 'error') return { cls: 'error', text: 'Firebase 연결 오류 · ' + (state.sync.error || '') };
-    return { cls: 'connecting', text: 'Firebase 연결 중… ' + state.sync.projectId };
+    var st = state.sync.status;
+    if (st === 'connected') return { cls: 'connected', text: '실시간 동기화 연결됨 · ' + state.sync.projectId };
+    if (st === 'need-setup') return { cls: 'connecting', text: '실시간 동기화 대기 · Firestore 설정을 마치면 켜져요' };
+    if (st === 'offline') return { cls: 'error', text: '실시간 동기화 오프라인 · 인터넷 연결을 확인해 주세요' };
+    if (st === 'slow') return { cls: 'connecting', text: '실시간 동기화 연결 지연 · Firestore 설정을 확인해 주세요' };
+    if (st === 'error') return { cls: 'error', text: '실시간 동기화 오류 · ' + (state.sync.error || '잠시 후 다시 열어 주세요') };
+    return { cls: 'connecting', text: '실시간 동기화 연결 중… ' + state.sync.projectId };
+  }
+  // v18: 설정 → 공유·백업 카드 안의 가정 ID + Firestore 안내(규칙 게시 전 등)
+  function firebaseGuideHtml() {
+    if (!IS_FIREBASE) return '';
+    var st = state.sync.status;
+    var hid = state.householdId || '';
+    var html = '';
+    if (hid) {
+      html += '<div class="sync-hid">' +
+        '<span class="sync-hid-label">가정 ID</span>' +
+        '<code class="sync-hid-code" id="householdIdText">' + esc(hid) + '</code>' +
+        '<button type="button" class="btn soft sm" data-action="copy-hid">복사</button></div>' +
+        '<div class="fold-hint">두 기기의 가정 ID가 같아야 같은 장부로 실시간 동기화돼요. (같은 가족 비밀번호 = 같은 가정 ID)</div>';
+    }
+    if (st === 'need-setup' || st === 'slow' || st === 'offline' || st === 'error') {
+      var msg;
+      if (st === 'offline') {
+        msg = '인터넷에 연결되면 자동으로 다시 연결돼요.';
+      } else {
+        msg = 'Firebase 콘솔(console.firebase.google.com) → 프로젝트 <b>' + esc(state.sync.projectId) + '</b>에서 아래 두 가지를 확인해 주세요.' +
+          '<ol>' +
+          '<li><b>Firestore Database</b>가 만들어져 있는지 — 없으면 <b>데이터베이스 만들기 → 프로덕션 모드</b></li>' +
+          '<li><b>Firestore Database → 규칙</b> 탭에 <b>FIRESTORE_RULES.txt</b>의 규칙을 그대로 붙여넣고 <b>게시</b></li>' +
+          '</ol>' +
+          '두 가지를 마치면 앱을 다시 열었을 때 <b>실시간 동기화</b>가 켜져요.' +
+          (st === 'error' && state.sync.error ? '<div class="fold-warn">' + esc(state.sync.error) + '</div>' : '');
+      }
+      html += '<div class="sync-guide">' + msg + '</div>';
+    }
+    return html;
   }
   function settingsHtml() {
     var keyStored = !!geminiKey();
@@ -1502,6 +1629,8 @@
     html += '<section class="card" id="cardBackup">' +
       '<div class="card-title"><span>공유·백업</span></div>' +
       '<div class="sync-line"><span class="sync-dot ' + syn.cls + '"></span><span>' + esc(syn.text) + '</span></div>' +
+      firebaseGuideHtml() +
+      localRescueHtml() +
       '<div class="btn-row">' +
         '<button type="button" class="btn soft sm" data-action="backup-json">JSON 백업</button>' +
         '<button type="button" class="btn soft sm" data-action="restore-json">JSON 복원</button>' +
@@ -2346,6 +2475,23 @@
       case 'del-account': deleteAccount(el.getAttribute('data-id')); break;
       case 'save-hana': saveHanaTarget(); break;
       case 'backup-json': backupJson(); break;
+      case 'copy-hid': copyHouseholdId(); break;
+      case 'migrate-local': {
+        var legacy = loadLegacyLocal();
+        if (!legacy) { showToast('예전 로컬 내역이 없어요'); break; }
+        openDialog({
+          title: '예전 내역 올리기',
+          message: '이 기기에 남아 있던 예전 내역 ' + legacy.txs.length + '건과 카드·계좌 목록을 Firestore 장부로 올립니다.\n지금 Firestore 장부 내용은 이 예전 데이터로 바뀌고, 두 기기에 함께 나타나요.',
+          buttons: [
+            { label: '취소', style: 'ghost' },
+            { label: 'Firestore로 올리기', style: 'primary', onClick: function () {
+                store.replaceAll(legacy);
+                showToast('예전 내역을 Firestore로 올렸어요');
+              } }
+          ]
+        });
+        break;
+      }
       case 'restore-json': { var rf = document.getElementById('restoreFile'); if (rf) rf.click(); break; }
       case 'export-csv': exportCsv(); break;
       case 'load-sample': loadSample(); break;

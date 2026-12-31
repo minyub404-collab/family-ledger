@@ -13,9 +13,9 @@
 <meta name="description" content="부부 2인 전용 가계부 — 명세서만 올리면 알아서 결산">
 <title>MYS가계부</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=17">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=17">
-<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=17">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=18">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=18">
+<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=18">
 <style>
   :root{
     color-scheme:dark;
@@ -251,6 +251,16 @@
   .sync-dot.connected{background:var(--green);}
   .sync-dot.connecting{background:var(--yellow);animation:pulse 1s infinite;}
   .sync-dot.error{background:var(--red);}
+  /* v18: 설정 → 공유·백업 — 가정 ID 복사 줄 + Firestore 설정 안내 */
+  .sync-hid{display:flex;align-items:center;gap:8px;margin-top:10px;padding:9px 10px;border:1px solid var(--line);border-radius:12px;background:var(--field);}
+  .sync-hid-label{font-size:12px;font-weight:700;color:var(--muted);flex:0 0 auto;}
+  .sync-hid-code{flex:1 1 auto;min-width:0;font-size:12px;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;color:var(--text);overflow-wrap:anywhere;user-select:all;-webkit-user-select:all;}
+  .sync-hid .btn{flex:0 0 auto;height:34px;padding:0 10px;}
+  .sync-guide{margin-top:10px;padding:11px 12px;border:1px solid var(--line-2);border-radius:12px;background:var(--card-2);font-size:12px;line-height:1.6;color:var(--muted);word-break:keep-all;}
+  .sync-guide b{color:var(--text);}
+  .sync-guide ol{margin:6px 0;padding-left:17px;}
+  .sync-guide li{margin:3px 0;}
+  .sync-guide .fold-warn{margin-top:8px;}
   .paste-area{width:100%;min-height:96px;margin-top:9px;padding:10px 12px;border-radius:12px;background:var(--field);border:1px solid var(--line-2);color:var(--text);font-size:16px;line-height:1.55;outline:none;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;}
 
   /* ---------- 바텀 시트 ---------- */
@@ -567,8 +577,8 @@
 <div id="dialogRoot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="./config.js?v=17"></script>
-<script src="./core.js?v=17"></script>
-<script src="./app.js?v=17"></script>
+<script src="./config.js?v=18"></script>
+<script src="./core.js?v=18"></script>
+<script src="./app.js?v=18"></script>
 </body>
 </html>
