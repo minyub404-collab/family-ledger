@@ -20,6 +20,8 @@
   var dynamicImport = new Function('url', 'return import(url);');
   var DEFAULT_GEMINI_MODEL = 'gemini-2.5-flash';
   var MAX_IMAGES = 12;
+  var MAX_FILE_BYTES = 10 * 1024 * 1024;   // 첨부 1개 최대 10MB
+  var MAX_TOTAL_BYTES = 14 * 1024 * 1024;  // 첨부 합계 최대 14MB (base64 변환 시 약 18.7MB → Gemini inline 요청 20MB 제한 이내)
 
   var LS = {
     txs: 'family_ledger_txs_v2',
@@ -39,7 +41,7 @@
   function newCaptureState() {
     return {
       accountId: '', monthKey: curMonthKey(), statementInput: '', who: 'my',
-      images: [], rows: [], parsedNote: '', parseWarn: false,
+      images: [], rows: [], parsedNote: '', parseWarn: false, fileNote: '',
       exceptionOk: false, busy: false, error: ''
     };
   }
@@ -777,8 +779,8 @@
     }
 
     if (!hasData) {
-      html += '<div class="empty-hint"><span>' + (state.m + 1) + '월에는 아직 정산 내역이 없어요.<br>캡처로 명세서를 올리거나 샘플로 먼저 둘러보세요.</span>' +
-        '<div class="empty-actions"><button type="button" class="btn primary" data-action="set-tab" data-tab="capture">📸 캡처로 시작</button>' +
+      html += '<div class="empty-hint"><span>' + (state.m + 1) + '월에는 아직 정산 내역이 없어요.<br>캡처·PDF로 명세서를 올리거나 샘플로 먼저 둘러보세요.</span>' +
+        '<div class="empty-actions"><button type="button" class="btn primary" data-action="set-tab" data-tab="capture">📸 캡처·PDF로 시작</button>' +
         '<button type="button" class="btn soft" data-action="load-sample">샘플 데이터 보기</button></div></div>';
       return html;
     }
@@ -853,10 +855,21 @@
       '<div class="gate-big" id="gateBig">' + big + '</div>' +
       '<div class="gate-sub" id="gateSub">' + sub + '</div>';
 
-    var img = cap.images.length ? cap.images[0] : null;
-    var thumb = img
-      ? '<button type="button" class="gate-thumb" data-action="view-cap-img" data-idx="0" aria-label="원본 캡처 확대 보기"><img src="' + img.dataUrl + '" alt="원본 캡처"><span class="zoom-tag">확대</span></button>'
-      : '<div class="gate-thumb-empty">원본 캡처<br>없음</div>';
+    // 대조 카드에는 첫 이미지 캡처를 보여주고, 이미지가 없으면 첫 PDF를 보여준다.
+    var imgIdx = -1;
+    for (var gi = 0; gi < cap.images.length; gi++) {
+      if (cap.images[gi].kind !== 'pdf') { imgIdx = gi; break; }
+    }
+    if (imgIdx < 0 && cap.images.length) imgIdx = 0;
+    var img = imgIdx >= 0 ? cap.images[imgIdx] : null;
+    var thumb;
+    if (img && img.kind === 'pdf') {
+      thumb = '<button type="button" class="gate-thumb gate-thumb-pdf" data-action="view-cap-img" data-idx="' + imgIdx + '" aria-label="원본 PDF 보기"><span class="pdf-ico">PDF</span><span class="zoom-tag">보기</span></button>';
+    } else if (img) {
+      thumb = '<button type="button" class="gate-thumb" data-action="view-cap-img" data-idx="' + imgIdx + '" aria-label="원본 캡처 확대 보기"><img src="' + img.dataUrl + '" alt="원본 캡처"><span class="zoom-tag">확대</span></button>';
+    } else {
+      thumb = '<div class="gate-thumb-empty">원본 캡처<br>없음</div>';
+    }
     var diffSpan = chk.hasTotal
       ? (chk.diff === 0 ? '<span class="zok">0원 (일치)</span>' : '<span class="zdiff">' + C.fmtSignedWon(chk.diff) + '</span>')
       : '<span>—</span>';
@@ -882,7 +895,7 @@
   function draftRowsHtml() {
     var cap = state.capture;
     if (!cap.rows.length) {
-      return '<div class="empty-hint" style="margin-top:8px"><span>아직 인식된 줄이 없어요.<br>캡처를 올리거나 붙여넣기·직접 추가로 시작하세요.</span></div>';
+      return '<div class="empty-hint" style="margin-top:8px"><span>아직 인식된 줄이 없어요.<br>캡처·PDF를 올리거나 붙여넣기·직접 추가로 시작하세요.</span></div>';
     }
     var dup = draftDupFlags();
     return cap.rows.map(function (r, i) {
@@ -928,7 +941,7 @@
       return '<button type="button" data-cap-who="' + w.id + '" class="' + (cap.who === w.id ? 'is-active' : '') + '" aria-pressed="' + (cap.who === w.id ? 'true' : 'false') + '">' + w.label + '</button>';
     }).join('');
     var total = C.parseAmountText(cap.statementInput);
-    var html = '<div class="tab-head"><h2 class="tab-title">캡처 업로드</h2><span class="tab-sub">합계 대조 후 반영</span></div>';
+    var html = '<div class="tab-head"><h2 class="tab-title">캡처·PDF 업로드</h2><span class="tab-sub">합계 대조 후 반영</span></div>';
 
     html += '<section class="cap-card">' +
       '<div class="card-title"><span>1. 명세서 정보</span><span class="card-tag">기준 총액 필수</span></div>' +
@@ -944,14 +957,12 @@
     '</section>';
 
     html += '<section class="cap-card">' +
-      '<div class="card-title"><span>2. 캡처 · 스크린샷</span><span class="card-tag">여러 장 OK</span></div>' +
-      '<div class="card-desc">카드·은행 앱의 이용내역/청구서 화면을 그대로 올리세요. 카드번호·주민번호·계좌번호는 가려 주세요.</div>' +
-      '<input type="file" id="captureFiles" accept="image/*" multiple hidden>' +
-      '<button type="button" class="upload-btn" style="margin-top:10px" data-action="pick-images">📷 캡처·스크린샷 올리기 (여러 장)</button>' +
-      (cap.images.length ? '<div class="thumbs" id="capThumbs">' + cap.images.map(function (im, i) {
-        return '<div class="thumb"><button type="button" data-action="view-cap-img" data-idx="' + i + '" aria-label="캡처 ' + (i + 1) + ' 확대" style="width:100%;height:100%"><img src="' + im.dataUrl + '" alt="캡처 ' + (i + 1) + '"></button>' +
-          '<button type="button" class="thumb-x" data-action="remove-cap-img" data-idx="' + i + '" aria-label="이미지 빼기">✕</button></div>';
-      }).join('') + '</div>' : '') +
+      '<div class="card-title"><span>2. 캡처 · PDF 올리기</span><span class="card-tag">이미지·PDF 여러 개 OK</span></div>' +
+      '<div class="card-desc">카드·은행 앱의 이용내역/청구서 화면(캡처·스크린샷)이나 <b>PDF 명세서</b>를 그대로 올리세요. 카드번호·주민번호·계좌번호는 가려 주세요. 파일 1개 ' + fmtBytes(MAX_FILE_BYTES) + ' · 합계 ' + fmtBytes(MAX_TOTAL_BYTES) + '까지.</div>' +
+      '<input type="file" id="captureFiles" accept="image/*,application/pdf,.pdf" multiple hidden>' +
+      '<button type="button" class="upload-btn" style="margin-top:10px" data-action="pick-images">📷 캡처 · 📄 PDF 올리기 (여러 개)</button>' +
+      (cap.images.length ? '<div class="thumbs" id="capThumbs">' + cap.images.map(attachmentThumbHtml).join('') + '</div>' : '') +
+      (cap.fileNote ? '<div class="parse-note warn" id="capFileNote">⚠ ' + esc(cap.fileNote) + '</div>' : '') +
       geminiBlockHtml() +
     '</section>';
 
@@ -973,14 +984,51 @@
   function geminiBlockHtml() {
     var cap = state.capture;
     if (!geminiKey()) {
-      return '<div class="gem-hint"><b>Gemini API 키가 없어요.</b> 키를 넣으면 캡처를 자동으로 읽어요. 지금은 아래 <b>CSV·텍스트 붙여넣기</b>나 <b>직접 줄 추가</b>로 똑같이 오차 0원 검증·반영할 수 있어요. ' +
+      return '<div class="gem-hint"><b>Gemini API 키가 없어요.</b> 키를 넣으면 캡처·PDF를 자동으로 읽어요. 지금은 아래 <b>CSV·텍스트 붙여넣기</b>나 <b>직접 줄 추가</b>로 똑같이 오차 0원 검증·반영할 수 있어요. ' +
         '<button type="button" class="link-btn" data-action="set-tab" data-tab="settings">설정에서 키 넣기 →</button></div>';
     }
     var disabled = (!cap.images.length || cap.busy) ? ' disabled' : '';
     return '<div class="gem-row"><button type="button" class="gem-btn" id="btnGemini" data-action="gemini-recognize"' + disabled + '>' +
-      (cap.busy ? '✨ 인식 중…' : '✨ Gemini로 캡처 인식') + '</button>' +
+      (cap.busy ? '✨ 인식 중…' : '✨ Gemini로 캡처·PDF 인식') + '</button>' +
       '<span class="gem-model">' + esc(geminiModel()) + '</span></div>' +
       (cap.error ? '<div class="gate-err" id="gemError">' + esc(cap.error) + '</div>' : '');
+  }
+
+  // ── 첨부(이미지 · PDF) 도우미 ──
+  function fmtBytes(n) {
+    n = Number(n) || 0;
+    if (n >= 1024 * 1024) {
+      var mb = n / (1024 * 1024);
+      return (mb >= 10 ? mb.toFixed(0) : mb.toFixed(1)) + 'MB';
+    }
+    if (n >= 1024) return Math.round(n / 1024) + 'KB';
+    return Math.round(n) + 'B';
+  }
+  function attachmentKind(mime, name) {
+    if (mime === 'application/pdf' || /\.pdf$/i.test(String(name || ''))) return 'pdf';
+    if (mime && String(mime).indexOf('image/') === 0) return 'image';
+    return '';
+  }
+  function attachmentSizeOf(im) {
+    if (im && typeof im.size === 'number' && im.size > 0) return im.size;
+    var s = (im && im.dataUrl) ? String(im.dataUrl) : '';
+    var c = s.indexOf(',');
+    return c > 0 ? Math.round((s.length - c - 1) * 3 / 4) : 0;
+  }
+  function attachmentTotalBytes() {
+    return state.capture.images.reduce(function (acc, im) { return acc + attachmentSizeOf(im); }, 0);
+  }
+  function attachmentThumbHtml(im, i) {
+    if (im.kind === 'pdf') {
+      return '<div class="thumb thumb-pdf">' +
+        '<button type="button" class="thumb-pdf-btn" data-action="view-cap-img" data-idx="' + i + '" aria-label="' + esc((im.name || 'PDF') + ' 보기') + '">' +
+          '<span class="pdf-ico" aria-hidden="true">PDF</span>' +
+          '<span class="pdf-meta"><span class="pdf-nm">' + esc(im.name || 'PDF') + '</span><span class="pdf-sz">' + esc(fmtBytes(attachmentSizeOf(im))) + '</span></span>' +
+        '</button>' +
+        '<button type="button" class="thumb-x" data-action="remove-cap-img" data-idx="' + i + '" aria-label="PDF 빼기">✕</button></div>';
+    }
+    return '<div class="thumb"><button type="button" data-action="view-cap-img" data-idx="' + i + '" aria-label="캡처 ' + (i + 1) + ' 확대" style="width:100%;height:100%"><img src="' + im.dataUrl + '" alt="캡처 ' + (i + 1) + '"></button>' +
+      '<button type="button" class="thumb-x" data-action="remove-cap-img" data-idx="' + i + '" aria-label="이미지 빼기">✕</button></div>';
   }
   function refreshGateOnly() {
     var w = document.getElementById('gateWrap');
@@ -1008,24 +1056,68 @@
     var input = ev.target;
     var files = Array.prototype.slice.call(input.files || []);
     if (!files.length) return;
-    var remain = MAX_IMAGES - state.capture.images.length;
-    if (remain <= 0) { showToast('이미지는 최대 ' + MAX_IMAGES + '장까지예요'); input.value = ''; return; }
-    files = files.slice(0, remain);
-    var pending = files.length, added = 0;
+    var cap = state.capture;
+    var remain = MAX_IMAGES - cap.images.length;
+    if (remain <= 0) { showToast('캡처·PDF는 최대 ' + MAX_IMAGES + '개까지예요'); input.value = ''; return; }
+    var notes = [];
+    var totalBytes = attachmentTotalBytes();
+    var accepted = [];
+    files.forEach(function (file, fi) {
+      var name = file.name || ('파일 ' + (fi + 1));
+      var kind = attachmentKind(file.type, name);
+      if (!kind) { notes.push(name + ' — 이미지(JPG·PNG 등)나 PDF 파일만 올릴 수 있어요'); return; }
+      if (file.size > MAX_FILE_BYTES) {
+        notes.push(name + ' (' + fmtBytes(file.size) + ') — 파일 하나는 ' + fmtBytes(MAX_FILE_BYTES) + '까지예요. ' +
+          (kind === 'pdf' ? 'PDF는 페이지를 나눠 저장하거나 용량을 줄여 다시 올려 주세요.' : '이미지를 줄여 다시 올려 주세요.'));
+        return;
+      }
+      if (accepted.length >= remain) { notes.push('최대 ' + MAX_IMAGES + '개까지만 올릴 수 있어요 — ' + name + ' 제외'); return; }
+      if (totalBytes + file.size > MAX_TOTAL_BYTES) {
+        notes.push(name + ' (' + fmtBytes(file.size) + ') — 한 번에 올리는 전체 용량은 ' + fmtBytes(MAX_TOTAL_BYTES) + '까지예요. ' +
+          (kind === 'pdf' ? '큰 PDF는 페이지를 나눠 올려 주세요.' : '큰 파일을 빼고 다시 올려 주세요.'));
+        return;
+      }
+      totalBytes += file.size;
+      accepted.push({ file: file, name: name, kind: kind });
+    });
+    if (!accepted.length) {
+      cap.fileNote = notes.join(' / ');
+      try { input.value = ''; } catch (e) {}
+      showToast('올릴 수 없는 파일이에요');
+      renderAll();
+      return;
+    }
+    var pending = accepted.length, added = 0;
     function done() {
       if (pending > 0) return;
       try { input.value = ''; } catch (e) {}
-      if (added) { showToast(added + '장을 올렸어요'); state.capture.error = ''; renderAll(); }
-      else showToast('이미지를 읽지 못했어요');
+      cap.fileNote = notes.join(' / ');
+      if (added) {
+        showToast(added + '개를 올렸어요' + (notes.length ? ' · ' + notes.length + '개 제외' : ''));
+        cap.error = '';
+        renderAll();
+      } else {
+        renderAll();
+        showToast('파일을 읽지 못했어요');
+      }
     }
-    files.forEach(function (file, fi) {
-      if (!file.type || file.type.indexOf('image/') !== 0) { pending--; done(); return; }
+    accepted.forEach(function (item, fi) {
+      var file = item.file;
       var reader = new FileReader();
       reader.onload = function () {
-        state.capture.images.push({ id: 'img' + Date.now() + fi, name: file.name || ('캡처 ' + (fi + 1)), dataUrl: String(reader.result) });
+        var dataUrl = String(reader.result || '');
+        if (item.kind === 'pdf' && dataUrl.indexOf('data:application/pdf') !== 0) {
+          var comma = dataUrl.indexOf(',');
+          if (comma > 0) dataUrl = 'data:application/pdf;base64,' + dataUrl.slice(comma + 1);
+        }
+        cap.images.push({
+          id: 'att' + Date.now() + fi, name: item.name, kind: item.kind,
+          mime: file.type || (item.kind === 'pdf' ? 'application/pdf' : ''),
+          size: file.size || 0, dataUrl: dataUrl
+        });
         added++; pending--; done();
       };
-      reader.onerror = function () { pending--; done(); };
+      reader.onerror = function () { notes.push(item.name + ' — 파일을 읽지 못했어요'); pending--; done(); };
       reader.readAsDataURL(file);
     });
   }
@@ -1089,22 +1181,30 @@
     }
   }
 
-  var GEMINI_PROMPT = '이 이미지는 카드·은행 명세서(청구서/이용내역) 캡처입니다. ' +
-    '보이는 글자만 근거로 아래 JSON 형식 하나만 답하세요. 다른 설명은 쓰지 마세요.\n' +
+  var GEMINI_PROMPT = '첨부한 것은 카드·은행 명세서(청구서/이용내역) 캡처 이미지 또는 PDF입니다. ' +
+    'PDF는 여러 페이지일 수 있으니 첫 페이지부터 마지막 페이지까지 모든 거래 내역을 빠짐없이 읽으세요. ' +
+    '같은 거래를 중복으로 넣지 말고, 보이는 글자만 근거로 아래 JSON 형식 하나만 답하세요. 다른 설명은 쓰지 마세요.\n' +
     '{"statementTotal": 0, "transactions": [{"date":"YYYY-MM-DD","merchant":"상호","amount":0,"isCancel":false,"isTransfer":false,"category":"생활","note":""}]}\n' +
     '규칙:\n' +
     '1) statementTotal은 청구서·명세서에 표시된 기준 총액(합계·결제예정금액 등)의 숫자만.\n' +
     '2) amount는 절대값 숫자(쉼표·원 없이). 마이너스/취소/환불 줄은 isCancel=true.\n' +
     '3) 내 계좌 간 이체, 적금 이동, 카드대금 출금 줄은 isTransfer=true.\n' +
     '4) category는 "생활" | "특별제외" | "사업" | "이체·취소" 중 하나. 현서중기 사업비는 "사업".\n' +
-    '5) 날짜에 연도가 없으면 MM-DD 형식으로 적어도 됩니다. 금액이 흐리면 읽히는 값만 적으세요.';
+    '5) 날짜에 연도가 없으면 MM-DD 형식으로 적어도 됩니다. 금액이 흐리면 읽히는 값만 적으세요.\n' +
+    '6) PDF의 페이지 머리글·합계·소계·안내문은 거래가 아니므로 transactions에 넣지 마세요.\n' +
+    '7) 모든 페이지의 거래를 하나의 transactions 배열로 합쳐 반환하세요. 같은 날짜·상호·금액이라도 실제로 다른 거래면 각각 넣되, 페이지가 겹쳐 같은 거래가 반복된 경우에는 한 번만 넣으세요.';
 
   function recognizeWithGemini() {
     var cap = state.capture;
     var key = geminiKey();
     if (!key) { showToast('설정에서 Gemini API 키를 먼저 넣어 주세요'); return; }
-    if (!cap.images.length) { showToast('캡처 이미지를 먼저 올려 주세요'); return; }
+    if (!cap.images.length) { showToast('캡처·PDF를 먼저 올려 주세요'); return; }
     if (cap.busy) return;
+    if (attachmentTotalBytes() > MAX_TOTAL_BYTES) {
+      cap.error = '첨부 용량이 ' + fmtBytes(MAX_TOTAL_BYTES) + '를 넘어 Gemini로 보낼 수 없어요. 큰 파일을 빼고 다시 올려 주세요.';
+      renderAll();
+      return;
+    }
     cap.busy = true; cap.error = '';
     renderAll();
     var model = geminiModel();
@@ -1145,7 +1245,7 @@
       if (addedRows.length) {
         addedRows.forEach(function (r) { state.capture.rows.push(r); });
         if (totalSt && !C.parseAmountText(state.capture.statementInput)) state.capture.statementInput = String(totalSt);
-        state.capture.parsedNote = 'Gemini가 ' + addedRows.length + '줄을 읽었어요' + (skipped ? ' (' + skipped + '줄 건너뜀)' : '');
+        state.capture.parsedNote = 'Gemini가 캡처·PDF에서 ' + addedRows.length + '줄을 읽었어요' + (skipped ? ' (' + skipped + '줄 건너뜀)' : '');
         state.capture.parseWarn = false;
       }
       if (!failed && addedRows.length) showToast('Gemini로 ' + addedRows.length + '줄을 읽었어요');
@@ -1175,7 +1275,7 @@
       state.y = parseInt(parts[0], 10); state.m = parseInt(parts[1], 10) - 1;
       var accName = (C.findAccount(state.accounts, cap.accountId) || { name: cap.accountId }).name;
       state.capture.rows = []; state.capture.images = []; state.capture.statementInput = '';
-      state.capture.parsedNote = ''; state.capture.exceptionOk = false; state.capture.error = '';
+      state.capture.parsedNote = ''; state.capture.exceptionOk = false; state.capture.error = ''; state.capture.fileNote = '';
       state.tab = 'summary';
       store.addMany(txs, { month: cap.monthKey, accountId: cap.accountId, total: total, updatedAt: now });
       showToast(accName + ' ' + txs.length + '줄을 ' + (state.m + 1) + '월 결산에 반영했어요');
@@ -1236,11 +1336,40 @@
     });
   }
 
+  var viewerBlobUrl = null;
+  function dataUrlToBlob(dataUrl) {
+    try {
+      var m = /^data:([^;]+);base64,(.*)$/.exec(dataUrl || '');
+      if (!m) return null;
+      var bin = atob(m[2]);
+      var len = bin.length;
+      var bytes = new Uint8Array(len);
+      for (var i = 0; i < len; i++) bytes[i] = bin.charCodeAt(i);
+      return new Blob([bytes], { type: m[1] });
+    } catch (e) { return null; }
+  }
   function openViewer(images, idx) {
     if (!images || !images.length) return;
     idx = Math.max(0, Math.min(images.length - 1, Number(idx) || 0));
     var im = images[idx];
+    closeViewer();
+    state.viewer = im;
     var root = document.getElementById('viewerRoot');
+    if (im.kind === 'pdf') {
+      var blob = dataUrlToBlob(im.dataUrl);
+      var blobUrl = (blob && window.URL && window.URL.createObjectURL) ? window.URL.createObjectURL(blob) : '';
+      viewerBlobUrl = blobUrl || null;
+      root.innerHTML = '<div class="viewer" data-action="close-viewer" role="dialog" aria-modal="true" aria-label="PDF 보기">' +
+        '<button type="button" class="viewer-close" data-action="close-viewer" aria-label="닫기">✕</button>' +
+        (blobUrl
+          ? '<div class="viewer-doc" data-action="noop"><object class="viewer-pdf" data="' + blobUrl + '" type="application/pdf">' +
+            '<div class="viewer-fallback">이 브라우저에서는 PDF를 바로 그리지 못해요.<br>아래 <b>새 탭에서 열기</b>를 누르면 PDF 뷰어로 열려요.</div></object></div>' +
+            '<div class="viewer-actions" data-action="noop"><a class="btn soft" href="' + blobUrl + '" target="_blank" rel="noopener">새 탭에서 열기</a></div>'
+          : '<div class="viewer-cap">PDF를 열 수 없어요.</div>') +
+        '<div class="viewer-cap">' + esc(im.name || 'PDF') + ' · ' + esc(fmtBytes(attachmentSizeOf(im))) + ' · 화면을 누르면 닫혀요</div></div>';
+      document.body.classList.add('modal-open');
+      return;
+    }
     root.innerHTML = '<div class="viewer" data-action="close-viewer" role="dialog" aria-modal="true" aria-label="캡처 확대 보기">' +
       '<button type="button" class="viewer-close" data-action="close-viewer" aria-label="닫기">✕</button>' +
       '<img src="' + im.dataUrl + '" alt="캡처 확대">' +
@@ -1248,8 +1377,13 @@
     document.body.classList.add('modal-open');
   }
   function closeViewer() {
+    state.viewer = null;
     var root = document.getElementById('viewerRoot');
     if (root) root.innerHTML = '';
+    if (viewerBlobUrl) {
+      try { window.URL.revokeObjectURL(viewerBlobUrl); } catch (e) {}
+      viewerBlobUrl = null;
+    }
     document.body.classList.remove('modal-open');
   }
 
@@ -1265,7 +1399,7 @@
       '<span>활성 합계 <b>' + C.fmtWon(sumActive) + '</b></span></div>';
     if (!monthList.length) {
       return meta + '<div class="empty-hint"><span>' + (state.m + 1) + '월에는 아직 내역이 없어요.</span>' +
-        '<div class="empty-actions"><button type="button" class="btn primary" data-action="set-tab" data-tab="capture">📸 캡처로 반영</button>' +
+        '<div class="empty-actions"><button type="button" class="btn primary" data-action="set-tab" data-tab="capture">📸 캡처·PDF로 반영</button>' +
         '<button type="button" class="btn soft" data-action="load-sample">샘플 데이터 보기</button></div></div>';
     }
     if (!filtered.length) {

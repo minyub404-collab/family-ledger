@@ -3,7 +3,7 @@
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v2';
+const CACHE_NAME = 'family-ledger-v3';
 const PRECACHE_URLS = [
   './',
   './index.html',

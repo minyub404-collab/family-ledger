@@ -3,14 +3,16 @@
 부부 2인 전용 **월말 결산 가계부 PWA**입니다. 단일 정적 사이트(HTML/CSS/JS)라 GitHub Pages에 그대로 올릴 수 있고, 아이폰 Safari에서 **공유 → 홈 화면에 추가**로 앱처럼 열 수 있습니다.
 
 - **월말 결산 공식**: `전체 총액 − 특별지출 제외 − 현서중기 사업비 = 순 생활비`
-- **캡처 업로드**: 카드·은행 명세서 캡처 여러 장을 올려 내역 추출 (Gemini API 또는 CSV·텍스트 붙여넣기·직접 입력)
+- **캡처·PDF 업로드**: 카드·은행 명세서 캡처 여러 장과 **PDF 명세서(여러 페이지 포함)** 를 함께 올려 내역 추출 (Gemini API 또는 CSV·텍스트 붙여넣기·직접 입력)
+  - Gemini가 PDF를 네이티브로 읽어 모든 페이지의 거래를 빠짐없이 JSON으로 정리합니다 (`inline_data` + `application/pdf`)
+  - 용량 가드: 파일 1개 10MB · 합계 14MB까지 (Gemini inline 요청 20MB 제한 이내). 큰 PDF는 페이지를 나눠 올리라고 안내합니다
 - **오차 0원 검증 게이트**: `기준 총액`과 `활성 항목 합계`가 0원 일치해야 `월말 결산에 반영` 버튼 활성화 (차이가 나면 빨간불 + 원본 캡처 나란히 보기 + 예외 저장 체크)
 - **자동 감지**: 같은 날짜·상호·금액 중복 의심 배지, 취소·환불(마이너스), 내 계좌 간 이체 자동 표시
 - **분류 1탭 칩**: `생활` / `특별제외` / `사업(현서중기)` / `이체·취소`
 - **부부 공동 결산 확인**: `MY님 확인` / `배우자 확인` 토글 → 누른 날짜·시각 기록
 - **하나은행 실적 게이지**: 목표액 편집 가능
 - **모드**: `config.js`의 `firebaseConfig`가 비어 있으면 `로컬 저장 모드`(localStorage), 채우면 `실시간 부부 공유 모드`(Firestore)
-- 다크 모드 · 390px 모바일 최적화 · 오프라인 캐시(`sw.js`, `family-ledger-v2`)
+- 다크 모드 · 390px 모바일 최적화 · 오프라인 캐시(`sw.js`, `family-ledger-v3`)
 
 ## 파일 구성
 
@@ -20,7 +22,7 @@
 | `config.js` | 공개 설정 (Firebase 설정, 가족 코드 해시, 앱 이름). **비밀번호 원문·API 키·개인정보 금지** |
 | `core.js` | DOM 없는 순수 로직 (합계 대조 검증, 중복·취소·이체 감지, 결산 계산, CSV 파서, Gemini JSON 정규화, 백업, 가상 샘플 데이터) |
 | `app.js` | 4개 탭(결산·캡처·내역·설정) 렌더링, 잠금, 로컬/Firestore 저장소, Gemini 호출 |
-| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v2'`) |
+| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v3'`) |
 | `manifest.json` | PWA 매니페스트 |
 | `icon-180.png` / `icon-192.png` / `icon-512.png` | 홈 화면 아이콘 |
 | `FIRESTORE_RULES.txt` | Firestore 보안 규칙 v2 + 적용 방법 |
@@ -47,7 +49,7 @@ python3 -m http.server 8000
 3. 앱 **⚙ 설정 → 🔑 Gemini API 키** 칸에 붙여넣고 **키 저장**
    - 키는 **그 기기의 브라우저 `localStorage`에만** 저장됩니다. 코드·GitHub·JSON 백업 파일에는 절대 들어가지 않아요.
    - 모델 기본값은 `gemini-2.5-flash` (설정에서 수정 가능)
-4. **📸 캡처** 탭 → 명세서 정보 입력 → 이미지 업로드 → **✨ Gemini로 캡처 인식**
+4. **📸 캡처** 탭 → 명세서 정보 입력 → 이미지·PDF 업로드 → **✨ Gemini로 캡처·PDF 인식**
    - 브라우저에서 `generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`로 직접 호출해
      `{ statementTotal, transactions: [{ date, merchant, amount, isCancel, isTransfer, category, note }] }` JSON을 받아옵니다.
 
@@ -71,7 +73,7 @@ python3 -m http.server 8000
 ## 3. 사용 흐름 (캡처 → 0원 검증 → 결산 반영)
 
 1. **📸 캡처**: 대상 계좌·카드 / 귀속 월 / **청구서·명세서 기준 총액** / 올린 사람(MY·배우자) 선택
-2. 캡처 이미지 업로드(여러 장) → Gemini 인식 또는 CSV 붙여넣기·직접 입력
+2. 캡처 이미지·PDF 업로드(여러 개, 섞어서 가능) → Gemini 인식 또는 CSV 붙여넣기·직접 입력
 3. **합계 대조 검증** 카드가 실시간 계산
    - `차이 ≠ 0원` → 빨간불 `차이 +1,000원` / `차이 −540원`, 원본 썸네일 + 기준·합계 나란히, 줄 금액 수정·추가·삭제로 맞추기
    - `차이 = 0원` → 초록불 `✓ 오차 0원 일치` → **✓ 월말 결산에 반영** 버튼 활성화
