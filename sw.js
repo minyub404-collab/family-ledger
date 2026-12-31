@@ -1,17 +1,18 @@
-/* 우리집 가계부 v9 — 오프라인 캐시 Service Worker
+/* 우리집 가계부 v10 — 오프라인 캐시 Service Worker
  * 전략: 같은 origin GET 요청은 network-first(온라인이면 항상 최신 응답 + 캐시 갱신),
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
+ * v10: 은행 통장 캡처 총액 추정 금지·출금 전용·기준 총액 미표시 결과 시트·🛵 배달음식 카테고리(캐시 v10)
  * v9: 내비게이션(HTML) 요청도 cache:'no-cache'로 보내 iOS Safari HTTP 캐시의
  *     구버전 index.html + 신버전 app.js 엇박자를 없앤다.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v9';
+const CACHE_NAME = 'family-ledger-v10';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './config.js?v=9',
-  './core.js?v=9',
-  './app.js?v=9',
+  './config.js?v=10',
+  './core.js?v=10',
+  './app.js?v=10',
   './manifest.json',
   './icon-180.png',
   './icon-192.png',

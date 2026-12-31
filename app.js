@@ -1,5 +1,7 @@
-/* 우리집 가계부 v9 — 파일만 올리면 알아서 척척척
+/* 우리집 가계부 v10 — 파일만 올리면 알아서 척척척
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
+ * v10: 은행 통장 캡처 총액 추정 금지(인쇄된 합계만 statementTotal, 없으면 0) · 입금 제외 출금 전용 ·
+ *      기준 총액 미표시 결과 시트 중립 배지 + 바로 담기 활성
  * v9: iOS Safari 캐시 엇박자(구버전 index.html + 신버전 app.js) 영구 수정 — HTML·CSS·JS 같은 버전 보장
  * v8: 홈 카드·계좌 행을 누르면 카테고리별 묶음 바텀시트 (카테고리별 / 전체)
  * 순수 계산·파서·검증은 core.js(window.FL_CORE)에 있습니다.
@@ -17,7 +19,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '9.0.0';
+  var APP_VERSION = '10.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -734,7 +736,7 @@
     }
     html += '<div class="confirm-row">' +
       confirmHtml('my', 'MY 확인', conf.myAt) +
-      confirmHtml('wife', '배우자 확인', conf.wifeAt) + '</div>' +
+      confirmHtml('wife', 'YS 확인', conf.wifeAt) + '</div>' +
       (conf.both ? '<div class="confirm-note">✓ ' + (state.m + 1) + '월 결산 완료</div>' : '');
     return html;
   }
@@ -742,7 +744,7 @@
     var mk = monthKeyNow();
     var conf = C.confirmFor(state.confirms, mk);
     var cur = who === 'my' ? conf.myAt : conf.wifeAt;
-    var label = who === 'my' ? 'MY' : '배우자';
+    var label = who === 'my' ? 'MY' : 'YS';
     var at = cur > 0 ? 0 : Date.now();
     store.setConfirm(mk, who, at);
     if (at > 0) showToast(label + ' 확인 완료');
@@ -1214,9 +1216,11 @@
       '규칙:\n' +
       '1) issuer: 명세서를 낸 카드사·은행 이름. 문서 제목·로고·본문에서 찾고, 문서에 없으면 파일명을 근거로 판단해 짧은 한국어 이름으로 (예: "현대카드", "삼성카드", "국민카드", "신한카드", "하나은행", "케이뱅크", "토스뱅크").\n' +
       '2) statementMonth: 청구월 또는 이용월을 "YYYY-MM"으로. 예: "2026년 12월 이용분", "12월 청구" → "2026-12". 연도가 없으면 파일명·오늘 날짜를 참고해 추정.\n' +
-      '3) statementTotal: 청구서·명세서에 표시된 기준 총액(결제예정금액·청구금액·이용금액 합계)의 숫자만. 쉼표·원 없이.\n' +
+      '3) statementTotal: 첨부된 명세서/요약 화면에 "청구금액", "결제예정금액", "명세서 총액", "출금 합계" 등으로 명확히 인쇄된 숫자가 있을 때만 그 숫자를 넣으세요. 쉼표·원 없이.\n' +
+      '   - 화면에 합계/청구 총액 숫자가 명시되어 있지 않거나 거래 줄만 있는 은행 통장 캡처라면 statementTotal은 반드시 0(또는 빈 값)으로 두고, 절대로 줄 금액을 어림짐작하거나 더해서 만들어 넣지 마세요.\n' +
+      '   - 현재 잔액("잔액 12,859원" 등)은 statementTotal이 아닙니다.\n' +
       '4) transactions: 모든 거래 {date, merchant, amount, isCancel, isTransfer, category, note}.\n' +
-      '   - amount는 절대값 숫자(쉼표·원 없이). 마이너스/취소/환불 줄은 isCancel=true.\n' +
+      '   - amount는 절대값 숫자(쉼표·원 없이). 카드 명세서의 마이너스/취소/환불 줄은 isCancel=true. (은행 입출금 통장의 출금 − 표시는 취소가 아니라 지출이므로 isCancel=false)\n' +
       '   - 내 계좌 간 이체, 적금 이동, 카드대금 출금 줄은 isTransfer=true.\n' +
       '   - category는 "생활" | "특별제외" | "사업" | "이체·취소" 중 하나 (현서중기 사업비는 "사업").\n' +
       '   - 날짜에 연도가 없으면 MM-DD 형식도 가능.\n' +
@@ -1224,8 +1228,9 @@
       '5) 빠짐없이 추출: 첨부된 명세서/PDF의 모든 페이지에 적힌 거래 줄을 날짜와 상관없이 1줄도 빠짐없이 전부 추출하세요. 뒷페이지·하단의 거래도 빠뜨리지 마세요.\n' +
       '6) 과거 날짜 거래도 포함: 특히 명세서 귀속 월과 다른 과거 날짜의 거래(예: 전월 말일 결제, 무이자/유이자 할부 회차 2/6, 2/3, 9/24 등)도 이번 명세서 청구액(statementTotal)에 포함되므로 절대 제외하지 마세요. 날짜가 statementMonth와 다른 달이어도 transactions에서 빼지 말고 명세서에 적힌 날짜 그대로 넣으세요.\n' +
       '7) 할부 금액: 할부 항목의 amount는 원금 총액("이용 금액 695,400원" 등)이 아니라 오른쪽에 크게 표시된 "이번 달 청구액"(예: 115,000)만 사용하세요.\n' +
-      '8) 합계 검증: 합계(statementTotal)가 모든 transactions[].amount의 합과 일치하는지 추출 후 스스로 한 번 검증하세요. 합이 맞지 않으면 빠진 줄이 없는지 모든 페이지를 다시 확인해 보정하세요.\n' +
-      '9) 보조 숫자 제외: 반대로 상단의 "결제 후 잔액", "적립 예정 포인트", "이용 금액"(할부 총액) 같은 보조 숫자는 거래 금액으로 중복 추출하지 마세요.';
+      '8) 합계 검증: statementTotal이 0이 아닐 때만, 합계(statementTotal)가 모든 transactions[].amount의 합과 일치하는지 추출 후 스스로 한 번 검증하세요. 합이 맞지 않으면 빠진 줄이 없는지 모든 페이지를 다시 확인해 보정하세요. statementTotal이 0이면 이 검증을 건너뛰고 거래 줄만 정확히 읽으세요.\n' +
+      '9) 보조 숫자 제외: 반대로 상단의 "결제 후 잔액", "적립 예정 포인트", "이용 금액"(할부 총액) 같은 보조 숫자는 거래 금액으로 중복 추출하지 마세요.\n' +
+      '10) 은행 입출금 통장 내역: 입금(+ 표시, 급여·입금·이체 받은 돈)은 지출이 아니므로 추출하지 말고 출금(− 표시)만 추출하세요.';
   }
   function geminiSchema() {
     return {
@@ -1488,10 +1493,11 @@
     var sh = state.sheet;
     if (!sh || sh.kind !== 'ai' || sh.phase !== 'result') return;
     var chk = C.captureCheck(sh.rows, sh.total);
-    if (!chk.ok && !exception) { showToast('오차 0원을 맞춰 주세요'); return; }
+    // v10: 기준 총액이 없는(은행 통장 캡처 등) 명세서는 총액 검증 없이 바로 담는다.
+    //        총액이 있는데 차이가 날 때만 0원 검증(또는 예외 확인)을 요구한다.
+    if (chk.status === 'diff' && !exception) { showToast('오차 0원을 맞춰 주세요'); return; }
     if (!sh.rows.length) { showToast('담을 거래가 없어요'); return; }
     if (!C.isValidMonthKey(sh.month)) { showToast('귀속 월을 확인해 주세요'); return; }
-    if (!(sh.total > 0)) { showToast('기준 총액을 입력해 주세요'); return; }
     var now = Date.now();
     var issuer = C.normalizeIssuerText(sh.issuer) || '명세서';
     var acc = C.matchAccount(state.accounts, issuer);
@@ -1537,14 +1543,15 @@
       showToast('이미 ' + mon + '월 결산에 담긴 ' + acc.name + ' ' + plan.unchanged + '건이에요');
     }
   }
-  function aiCheckHtml(chk) {
+  function aiCheckHtml(chk, count) {
     if (chk.status === 'ok') return '<div class="rs-check ok">✓ 오차 0원 일치</div>';
     if (chk.status === 'diff') {
       return '<div class="rs-check diff">차이 ' + esc(C.fmtSignedWon(chk.diff)) + '</div>' +
         '<button type="button" class="fix-btn" data-action="ai-toggle-meta">금액 수정</button>';
     }
-    return '<div class="rs-check none">기준 총액을 찾지 못했어요</div>' +
-      '<button type="button" class="fix-btn" data-action="ai-toggle-meta">금액 입력</button>';
+    // v10: 명세서에 기준 총액이 인쇄되어 있지 않은 경우(은행 통장 캡처 등) — 빨간 차이 대신 중립 안내
+    return '<div class="rs-check free">기준 총액 미표시 · ' + (count || 0) + '건 (읽은 합계 ' + esc(C.fmtWon(chk.sum)) + ')</div>' +
+      '<button type="button" class="fix-btn soft" data-action="ai-toggle-meta">금액 수정</button>';
   }
   function aiSheetHtml(sh) {
     if (sh.phase === 'loading') {
@@ -1602,8 +1609,10 @@
           '</button></div>';
       }).join('');
     }
+    // v10: 기준 총액 미표시(no-total)여도 거래가 있으면 바로 담기 가능. 총액이 있고 차이가 날 때만 막는다.
+    var canCommit = rows.length > 0 && (chk.ok || chk.status === 'no-total');
     var foot = '<div class="sheet-foot">' +
-      '<button type="button" class="btn primary block big" id="btnAiCommit" data-action="ai-commit"' + (chk.ok ? '' : ' disabled') + '>결산에 바로 담기</button>' +
+      '<button type="button" class="btn primary block big" id="btnAiCommit" data-action="ai-commit"' + (canCommit ? '' : ' disabled') + '>결산에 바로 담기</button>' +
       (chk.status === 'diff' ? '<button type="button" class="link-btn" data-action="ai-commit-exc">차이를 인정하고 담기</button>' : '') +
       '</div>';
     return '<div class="sheet" role="dialog" aria-modal="true" aria-label="명세서 인식 결과">' +
@@ -1614,7 +1623,7 @@
           '<button type="button" class="sheet-x" data-action="ai-close" aria-label="닫기">✕</button>' +
         '</div>' +
         metaHtml +
-        '<div>' + aiCheckHtml(chk) + '</div>' +
+        '<div>' + aiCheckHtml(chk, rows.length) + '</div>' +
         '<div class="rs-stats">' +
           '<div class="rs-stat"><span>기준 총액</span><b>' + (sh.total > 0 ? C.fmtWon(sh.total) : '없음') + '</b></div>' +
           '<div class="rs-stat"><span>읽은 합계</span><b>' + C.fmtWon(chk.sum) + '</b></div>' +

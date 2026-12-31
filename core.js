@@ -19,7 +19,7 @@
   // ---------- 누가 (업로더) ----------
   var WHO_LIST = [
     { id: 'my', label: 'MY', color: '#60a5fa', bg: 'rgba(96,165,250,.16)' },
-    { id: 'wife', label: '배우자', color: '#f472b6', bg: 'rgba(244,114,182,.16)' }
+    { id: 'wife', label: 'YS', color: '#f472b6', bg: 'rgba(244,114,182,.16)' }
   ];
   var WHO_MAP = { my: WHO_LIST[0], wife: WHO_LIST[1] };
 
@@ -40,7 +40,7 @@
     { id: 'hyundai', name: '현대카드', kind: 'card', color: '#60a5fa' },
     { id: 'hana', name: '하나은행', kind: 'bank', color: '#34d399' },
     { id: 'samsung', name: '삼성카드', kind: 'card', color: '#818cf8' },
-    { id: 'wife', name: '배우자 계좌', kind: 'bank', color: '#f472b6' },
+    { id: 'wife', name: 'YS 계좌', kind: 'bank', color: '#f472b6' },
     { id: 'fixed', name: '고정비·기타', kind: 'etc', color: '#94a3b8' }
   ];
   var ACCOUNT_KINDS = ['card', 'bank', 'etc'];
@@ -273,6 +273,8 @@
     if (!raw || typeof raw !== 'object') return null;
     var name = String(raw.name == null ? '' : raw.name).replace(/\s+/g, ' ').trim().slice(0, 24);
     if (!name) return null;
+    // v10: 표시 이름만 '배우자 계좌' → 'YS 계좌' (id 'wife'와 저장 데이터는 그대로)
+    if (name === '배우자 계좌' && raw.id === 'wife') name = 'YS 계좌';
     var id = typeof raw.id === 'string' ? raw.id.replace(/[^a-zA-Z0-9_\-]/g, '').slice(0, 32) : '';
     if (!id) id = 'acc' + Math.random().toString(36).slice(2, 8);
     var kind = ACCOUNT_KINDS.indexOf(raw.kind) !== -1 ? raw.kind : 'card';
@@ -987,6 +989,8 @@
   // 있으면 그것을 먼저 존중합니다. 실제 개인정보·상호·금액은 넣지 않고 일반 키워드만 씁니다.
   // v9: 실제 업종(보험·주유·차량·통신·렌탈)을 결제대행사(네이버·이니시스)보다 앞에 두고,
   //     '주유·차량'을 '⛽ 주유'와 '🛣️ 하이패스·차량' 2개로 분리.
+  // v10: 배달앱(쿠팡이츠·배달의민족·요기요 등)은 쇼핑·온라인보다 앞에 두어 '🛵 배달음식'으로 분리.
+  //      쇼핑·온라인의 '쿠팡' 키워드보다 '쿠팡이츠'가 먼저 걸리도록 배달음식을 쇼핑 앞에 둡니다.
   var CATEGORIES = [
     { id: 'insurance', name: '보험', icon: '🛡️', color: '#60a5fa', keywords: [
       '보험', '손해보험', '생명보험', '화재', '메리츠', 'db손해', '롯데손해', '삼성화재', '현대해상', 'kb손해'
@@ -1010,9 +1014,13 @@
       '커피', '카페', '메가', '스타벅스', '투썸', '이디야', '컴포즈', '빽다방', '식당', '음식',
       '치킨', '피자', '베이커리', '파리바게뜨', '분식', '점심', '저녁', '외식', '국밥', '버거'
     ] },
+    // 배달음식은 쇼핑·온라인(쿠팡)보다 앞 — '쿠팡이츠_KCP'도 배달음식으로.
+    { id: 'delivery', name: '배달음식', icon: '🛵', color: '#fb923c', keywords: [
+      '쿠팡이츠', '배달의민족', '배민', '우아한형제들', '요기요', '위대한상상', '땡겨요', '배달특급', '먹깨비'
+    ] },
     { id: 'shopping', name: '쇼핑·온라인', icon: '🛍️', color: '#c084fc', keywords: [
       '쿠팡', '네이버', 'ssg', '지마켓', '옥션', '11번가', '무신사', '당근', '다이소', '애플',
-      '이니시스', '올리브영', '쇼핑', '배달의민족', '요기요', '가전', '문구', '하이마트', '컬리'
+      '이니시스', '올리브영', '쇼핑', '가전', '문구', '하이마트', '컬리'
     ] },
     { id: 'care', name: '병원·미용·생활', icon: '🏥', color: '#f87171', keywords: [
       '병원', '의원', '치과', '한의원', '약국', 'hair', '헤어', '미용', '철물', '세탁', '관리비',
