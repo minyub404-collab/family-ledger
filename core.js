@@ -1,7 +1,10 @@
-/* MYS가계부 v24 — 공용 순수 로직 (DOM 없음)
+/* MYS가계부 v25 — 공용 순수 로직 (DOM 없음)
  * index.html에서 config.js 다음, app.js 앞에 로드됩니다.
  * 브라우저(window.FL_CORE)와 단위 테스트(Python/브라우저)에서 그대로 씁니다.
  *
+ * v25: '🏦 대출이자' 카테고리 추가 — 대출이자·대출원리금·원리금·이자납입·이자상환·대출상환·주담대·주택담보·
+ *      전세대출·신용대출·마이너스통장·마통이자·대출을 묶고 세금 다음·보험 앞에 둡니다.
+ *      새로 읽은 줄은 고정비(fixed)로 기본 제안하고, 수정 시트에서 '대출이자'를 고르면 생활 → 고정비.
  * v24: '🏛️ 세금' 카테고리 추가 — 자동차세·재산세·취득세·등록면허세·주민세·지방세·국세·종합소득세·종소세·
  *      부가가치세·부가세·소득세·원천세·세금·세무서·위택스·이택스·wetax·etax·홈택스·hometax·국세청을 묶고
  *      관리비 다음·보험 앞에 둡니다. 개인(생활·고정)일 수도 사업(부가세·종소세)일 수도 있어 자동 고정비 제안은 하지 않습니다.
@@ -782,7 +785,7 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
-      else if (/고정|적금|저축|관리비|maintenance|fixed|savings/i.test(cat)) cls = 'fixed';
+      else if (/고정|적금|저축|관리비|maintenance|fixed|savings/i.test(cat) || isLoanText(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
@@ -1008,7 +1011,7 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
-      else if (/고정|적금|저축|관리비|maintenance|fixed|savings/i.test(cat)) cls = 'fixed';
+      else if (/고정|적금|저축|관리비|maintenance|fixed|savings/i.test(cat) || isLoanText(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
@@ -1064,6 +1067,8 @@
   // v24: '🏛️ 세금' 카테고리 추가 — 관리비 다음·보험 앞. '자동차세'가 '하이패스·차량'의 '자동차'보다
   //      먼저 잡히게 하고, '전기세'는 앞의 관리비가 먼저 잡습니다. 세금은 개인(생활·고정)일 수도
   //      사업(부가세·종소세)일 수도 있어 자동 고정비 제안·강제 전환을 하지 않습니다.
+  // v25: '🏦 대출이자' 카테고리 추가 — 세금 다음·보험 앞. '이자' 단독은 넣지 않아 '이자카페' 같은 상호를
+  //      건드리지 않고, '대출이자'·'원리금'·'주담대'처럼 대출 상환이 분명한 말만 잡습니다.
   var CATEGORIES = [
     { id: 'savings', name: '적금', icon: '💰', color: '#facc15', keywords: [
       '적금', '청약', '주택청약', '자유적금', '정기적금', '예적금', '연금저축', 'irp', 'isa'
@@ -1077,6 +1082,10 @@
       '자동차세', '재산세', '취득세', '등록면허세', '주민세', '지방세', '국세', '종합소득세', '종소세',
       '부가가치세', '부가세', '소득세', '원천세', '세금', '세무서', '위택스', '이택스', 'wetax', 'etax',
       '홈택스', 'hometax', '국세청'
+    ] },
+    { id: 'loan', name: '대출이자', icon: '🏦', color: '#f59e0b', keywords: [
+      '대출이자', '대출원리금', '원리금', '이자납입', '이자상환', '대출상환', '주담대', '주택담보',
+      '전세대출', '신용대출', '마이너스통장', '마통이자', '대출'
     ] },
     { id: 'insurance', name: '보험', icon: '🛡️', color: '#60a5fa', keywords: [
       '보험', '손해보험', '생명보험', '화재', '메리츠', 'db손해', 'db손', '롯데손해', '롯데손', '삼성화재', '삼성화',
@@ -1123,6 +1132,14 @@
     CATEGORY_ALIASES[c.name] = c.id;
   });
 
+  // v25: 대출이자 관련 값 판별 — 영문 loan·interest는 낱말 경계에서만 맞춥니다('sloane'·'interesting' 오탐 방지).
+  function isLoanText(s) {
+    s = String(s == null ? '' : s).toLowerCase();
+    if (!s) return false;
+    if (/대출|주담대|마이너스통장/.test(s)) return true;
+    return /(?:^|[^a-z])loans?(?:[^a-z]|$)/.test(s) || /(?:^|[^a-z])interest(?:s)?(?:[^a-z]|$)/.test(s);
+  }
+
   // '보험'·'주유'·'하이패스·차량' 같은 이름이나 id를 카테고리 id로 바꿉니다. 모르는 값이면 ''.
   function normalizeCategory(v) {
     var s = String(v == null ? '' : v).trim().toLowerCase();
@@ -1130,6 +1147,8 @@
     if (CATEGORY_ALIASES[s]) return CATEGORY_ALIASES[s];
     // v24: AI·수동 값이 '세금'/'tax'/'Tax payment'처럼 와도 'tax'로 (짧은 영문은 낱말 경계에서만 — 'taxi' 오탐 방지)
     if (/세금|(?:^|[^a-z])tax(?:[^a-z]|$)/i.test(s)) return 'tax';
+    // v25: '대출이자'/'대출'/'loan'/'interest'/'Loan payment'처럼 와도 'loan'으로
+    if (isLoanText(s)) return 'loan';
     for (var i = 0; i < CATEGORIES.length; i++) {
       if (s.indexOf(CATEGORIES[i].name) !== -1) return CATEGORIES[i].id;
     }
@@ -1198,7 +1217,8 @@
     var cat = inferCategory(merchant, note);
     // v20: 적금 카테고리(적금·청약·연금저축·IRP·ISA)도 고정비로 제안
     // v22: 관리비 카테고리(관리비·전기요금·도시가스·수도요금)도 고정비로 제안
-    if (cat === 'savings' || cat === 'maintenance' || cat === 'insurance' || cat === 'telecom') return true;
+    // v25: 대출이자 카테고리(대출이자·원리금·주담대·전세대출·신용대출·마이너스통장 등)도 고정비로 제안
+    if (cat === 'savings' || cat === 'maintenance' || cat === 'loan' || cat === 'insurance' || cat === 'telecom') return true;
     var text = [merchant == null ? '' : merchant, note == null ? '' : note].join(' ').toLowerCase();
     for (var i = 0; i < FIXED_KEYWORDS.length; i++) {
       if (text.indexOf(FIXED_KEYWORDS[i]) !== -1) return true;
@@ -1208,7 +1228,7 @@
   // 새로 읽은 줄의 기본 분류 제안: 확실한 고정비면 'fixed', 아니면 'living'.
   function suggestClass(merchant, note, category) {
     var cat = normalizeCategory(category);
-    if (cat === 'savings' || cat === 'maintenance' || cat === 'insurance' || cat === 'telecom') return 'fixed';
+    if (cat === 'savings' || cat === 'maintenance' || cat === 'loan' || cat === 'insurance' || cat === 'telecom') return 'fixed';
     if (isFixedSuggested(merchant, note)) return 'fixed';
     return 'living';
   }

@@ -1,6 +1,8 @@
-# MYS가계부 v24 (family-ledger)
+# MYS가계부 v25 (family-ledger)
 
 부부 2인 전용 **월말 결산 가계부 PWA**입니다. 단일 정적 사이트(HTML/CSS/JS)라 GitHub Pages에 그대로 올릴 수 있고, 아이폰 Safari에서 **공유 → 홈 화면에 추가**로 앱처럼 열 수 있습니다.
+
+**v25 한 줄 요약: 자동분류에 **`🏦 대출이자`** 카테고리를 추가했습니다 — `대출이자 · 대출원리금 · 원리금 · 이자납입 · 이자상환 · 대출상환 · 주담대 · 주택담보 · 전세대출 · 신용대출 · 마이너스통장 · 마통이자 · 대출`을 묶고, `세금` 바로 뒤·`보험` 앞에 뒀습니다(`이자` 단독은 넣지 않아 `이자카페` 같은 상호를 건드리지 않음). 새로 읽은 줄이 `대출이자` 카테고리면 **`고정비`(`cls: 'fixed'`)로 기본 제안**하고(이미 저장된 분류·카테고리는 덮어쓰지 않음), 거래 수정 시트 `#txCategory`에서 `🏦 대출이자`를 고르면 생활이던 줄은 분류도 `고정비`로 바뀝니다(안내 문구 `‘적금’·‘관리비’·‘대출이자’를 고르면 분류도 고정비로 바뀌어요.`). `core.js`의 `normalizeCategory`는 `대출이자` · `대출` · `loan` · `interest`를 `'loan'`으로 정규화하며 영문은 낱말 경계에서만 맞춥니다(`sloane` · `interesting` 오탐 없음). `config.js`·`FIRESTORE_RULES.txt` 변경 없음. `sw.js` `family-ledger-v25`, 전 파일 `?v=25`, `APP_VERSION = 25.0.0`.
 
 **v24 한 줄 요약: 자동분류에 **`🏛️ 세금`** 카테고리를 추가했습니다 — `자동차세 · 재산세 · 취득세 · 등록면허세 · 주민세 · 지방세 · 국세 · 종합소득세 · 종소세 · 부가가치세 · 부가세 · 소득세 · 원천세 · 세금 · 세무서 · 위택스 · 이택스 · wetax · etax · 홈택스 · hometax · 국세청`을 묶고, `관리비` 바로 뒤·`보험` 앞에 둬 `자동차세`가 `하이패스·차량`으로, `전기세`는 앞의 `관리비`로 먼저 잡히게 했습니다. `세금`은 개인 `자동차세`(생활·고정)와 사업 `부가세·종소세`(사업)가 섞여 있어 **수정 시트 `#txCategory`에서 `🏛️ 세금`을 골라도 분류를 강제로 바꾸지 않습니다**(생활/고정/사업을 그대로 유지). 이미 저장된 거래는 덮어쓰지 않으며, `core.js`의 `normalizeCategory`가 `세금`·`tax`를 `'tax'`로 정규화합니다. `config.js`·`FIRESTORE_RULES.txt` 변경 없음. `sw.js` `family-ledger-v24`, 전 파일 `?v=24`, `APP_VERSION = 24.0.0`.
 
@@ -40,7 +42,7 @@
 - **설정 탭 카드 3개**: ① Gemini API 키(`✓ 연결됨 (자동 인식 중)` 배지, 키 변경/삭제, 모델·보안·발급 안내는 접기) ② 계좌·카드 & 하나은행 실적(접기) ③ 공유·백업(Firebase 상태 한 줄, JSON 백업/복원, CSV, 샘플, 초기화, CSV 붙여넣기는 접기)
 - **기존 데이터 그대로 호환**: localStorage 키(`family_ledger_*_v2`)와 Firestore 경로·스키마(`entries`·`statements`·`confirms`·`meta/settings`) 동일. 이미 저장한 Gemini 키(`family_ledger_gemini_key_v2` / `geminiApiKey`)를 그대로 읽습니다
 - **모드**: `config.js`의 `firebaseConfig`가 비어 있으면 `로컬 저장 모드`(localStorage), 채우면 `실시간 부부 공유 모드`(Firestore). v18부터 `firebaseConfig`가 채워져 있어 앱 첫 화면에서 정한 가족 비밀번호로 실시간 동기화를 연결합니다(Firestore Database·규칙 게시 전에는 설정에 안내 표시)
-- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v24`)
+- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v25`)
 
 ## 파일 구성
 
@@ -49,8 +51,8 @@
 | `index.html` | 화면 + 스타일. `config.js → core.js → app.js` 순으로 로드 |
 | `config.js` | 공개 설정 (Firebase 설정, 가족 코드 해시, 앱 이름). **비밀번호 원문·API 키·개인정보 금지** |
 | `core.js` | DOM 없는 순수 로직 (합계 대조 검증, 중복·취소·이체 감지, 결산 계산, v8 자동 카테고리 분류 `inferCategory`·묶음 집계 `groupByCategory`, CSV 파서, Gemini JSON 정규화, v4 자동 판별 `guessIssuer`·`guessMonth`·`matchAccount`·`normalizeAiV4`, 백업, 가상 샘플 데이터) |
-| `app.js` | 3개 탭(홈·내역·설정) 렌더링, v8 카드·계좌 카테고리 시트, v23 홈 요약 6칸 상세 내역 시트, 잠금, 로컬/Firestore 저장소, 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기 (v24 자동분류 '🏛️ 세금') |
-| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v24'`) |
+| `app.js` | 3개 탭(홈·내역·설정) 렌더링, v8 카드·계좌 카테고리 시트, v23 홈 요약 6칸 상세 내역 시트, 잠금, 로컬/Firestore 저장소, 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기 (v25 자동분류 '🏦 대출이자') |
+| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v25'`) |
 | `logos/*.svg` | v12 카드·은행 실제 로고 타일 11종 (48×48 라운드 타일 SVG, 로컬 번들) |
 | `manifest.json` | PWA 매니페스트 |
 | `icon-180.png` / `icon-192.png` / `icon-512.png` | 홈 화면 아이콘 (v13: 흰 바탕 + 하트) |

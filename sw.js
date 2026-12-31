@@ -1,6 +1,7 @@
-/* MYS가계부 v24 — 오프라인 캐시 Service Worker
+/* MYS가계부 v25 — 오프라인 캐시 Service Worker
  * 전략: 같은 origin GET 요청은 network-first(온라인이면 항상 최신 응답 + 캐시 갱신),
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
+ * v25: '🏦 대출이자' 카테고리 추가(대출이자·대출원리금·원리금·이자납입·이자상환·대출상환·주담대·주택담보·전세대출·신용대출·마이너스통장·마통이자·대출, 세금 다음·보험 앞 · 새로 읽은 줄 고정비 기본 제안 · 수정 시트에서 '대출이자'를 고르면 생활→고정비) · 전 파일 ?v=25
  * v24: '🏛️ 세금' 카테고리 추가(자동차세·재산세·취득세·종합소득세·부가세·세금·홈택스·위택스, 관리비 다음·보험 앞 · 수정 시트에서 골라도 분류 강제 전환 없음) · 전 파일 ?v=24
  * v23: 홈 총지출 밑 6칸(순 생활비·고정비·사업지출비·적금·배달·유류비)을 누르면 상세 내역 바텀시트(홈 카드와 같은 금액·건수 · 카테고리별/전체 · 줄 탭 → 거래 수정 → 이 시트로 복귀) · 전 파일 ?v=23
  * v22: '🏠 관리비' 카테고리 추가(관리비·전기요금·도시가스·수도요금, 새로 읽은 줄 고정비 기본 제안 · 수정 시트에서 고르면 생활→고정비) · 전 파일 ?v=22
@@ -20,29 +21,29 @@
  *     구버전 index.html + 신버전 app.js 엇박자를 없앤다.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v24';
+const CACHE_NAME = 'family-ledger-v25';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './config.js?v=24',
-  './core.js?v=24',
-  './app.js?v=24',
-  './manifest.json?v=24',
-  './icon-180.png?v=24',
-  './icon-192.png?v=24',
-  './icon-512.png?v=24',
-  './favicon.svg?v=24',
-  './logos/kb.svg?v=24',
-  './logos/hana.svg?v=24',
-  './logos/hyundaicard.svg?v=24',
-  './logos/kbank.svg?v=24',
-  './logos/samsungcard.svg?v=24',
-  './logos/shinhan.svg?v=24',
-  './logos/woori.svg?v=24',
-  './logos/kakaobank.svg?v=24',
-  './logos/toss.svg?v=24',
-  './logos/nh.svg?v=24',
-  './logos/lotte.svg?v=24'
+  './config.js?v=25',
+  './core.js?v=25',
+  './app.js?v=25',
+  './manifest.json?v=25',
+  './icon-180.png?v=25',
+  './icon-192.png?v=25',
+  './icon-512.png?v=25',
+  './favicon.svg?v=25',
+  './logos/kb.svg?v=25',
+  './logos/hana.svg?v=25',
+  './logos/hyundaicard.svg?v=25',
+  './logos/kbank.svg?v=25',
+  './logos/samsungcard.svg?v=25',
+  './logos/shinhan.svg?v=25',
+  './logos/woori.svg?v=25',
+  './logos/kakaobank.svg?v=25',
+  './logos/toss.svg?v=25',
+  './logos/nh.svg?v=25',
+  './logos/lotte.svg?v=25'
 ];
 
 self.addEventListener('install', (event) => {
