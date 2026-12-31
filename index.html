@@ -13,9 +13,9 @@
 <meta name="description" content="부부 2인 전용 가계부 — 명세서만 올리면 알아서 결산">
 <title>MYS가계부</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=14">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=14">
-<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=14">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=15">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=15">
+<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=15">
 <style>
   :root{
     color-scheme:dark;
@@ -131,13 +131,25 @@
 
   /* ---------- 카드별 슬림 목록 ---------- */
   .acct-list{margin-top:12px;display:flex;flex-direction:column;gap:5px;}
+  /* v15: iOS 스타일 스와이프 삭제 — 래퍼 뒤에 빨간 80px '삭제' 버튼, 행이 왼쪽으로 밀리며 노출 */
+  .acct-swipe{position:relative;overflow:hidden;border-radius:14px;background:#ef4444;}
+  .acct-swipe-del{
+    position:absolute;top:0;right:0;bottom:0;width:80px;padding:0;border:0;
+    display:flex;align-items:center;justify-content:center;
+    background:#ef4444;color:#fff;font-size:14px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;
+  }
+  .acct-swipe-del:active{background:#dc2626;}
   .acct-row{
+    position:relative;z-index:1;
     display:flex;align-items:center;justify-content:space-between;gap:10px;
     width:100%;min-height:43px;padding:8px 15px;border-radius:14px;
     background:var(--card);border:1px solid var(--line);text-align:left;
-    transition:transform .1s ease,background .12s ease;
+    touch-action:pan-y;-webkit-user-select:none;user-select:none;
+    transition:transform .2s cubic-bezier(.22,.8,.36,1),background .12s ease;
   }
+  .acct-swipe.is-dragging .acct-row{transition:background .12s ease;}
   .acct-row:active{transform:scale(.985);background:var(--card-2);}
+  .acct-swipe.is-open .acct-row{transform:translateX(-80px);}
   .acct-left{display:flex;align-items:center;gap:8px;min-width:0;}
   .dot{width:8px;height:8px;border-radius:50%;flex:0 0 auto;}
   .acct-name{font-size:14.5px;font-weight:800;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
@@ -551,8 +563,8 @@
 <div id="dialogRoot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="./config.js?v=14"></script>
-<script src="./core.js?v=14"></script>
-<script src="./app.js?v=14"></script>
+<script src="./config.js?v=15"></script>
+<script src="./core.js?v=15"></script>
+<script src="./app.js?v=15"></script>
 </body>
 </html>

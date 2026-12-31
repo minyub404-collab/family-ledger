@@ -1,6 +1,7 @@
-/* MYS가계부 v14 — 오프라인 캐시 Service Worker
+/* MYS가계부 v15 — 오프라인 캐시 Service Worker
  * 전략: 같은 origin GET 요청은 network-first(온라인이면 항상 최신 응답 + 캐시 갱신),
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
+ * v15: 홈 카드·계좌 행 iOS 스타일 스와이프 삭제(왼쪽으로 쓱 → 빨간 삭제 버튼 → 확인 다이얼로그) · 이체 줄 탭 → 생활 되살리기 · 전 파일 ?v=15
  * v14: 카드·계좌 시트 '이번 달 내역 삭제' 원탭 삭제 + 잠금 화면 입장 버튼 타원 수정 · 전 파일 ?v=14
  * v13: 앱 이름 MYS가계부 · 흰 바탕 하트 아이콘(icon-180/192/512.png?v=13, favicon.svg?v=13) · 전 파일 ?v=13
  * v12: 카드·은행 실제 로고 타일 logos/*.svg 11개 번들 프리캐시(오프라인에서도 로고 선명)
@@ -10,29 +11,29 @@
  *     구버전 index.html + 신버전 app.js 엇박자를 없앤다.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v14';
+const CACHE_NAME = 'family-ledger-v15';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './config.js?v=14',
-  './core.js?v=14',
-  './app.js?v=14',
+  './config.js?v=15',
+  './core.js?v=15',
+  './app.js?v=15',
   './manifest.json',
-  './icon-180.png?v=14',
-  './icon-192.png?v=14',
-  './icon-512.png?v=14',
-  './favicon.svg?v=14',
-  './logos/kb.svg?v=14',
-  './logos/hana.svg?v=14',
-  './logos/hyundaicard.svg?v=14',
-  './logos/kbank.svg?v=14',
-  './logos/samsungcard.svg?v=14',
-  './logos/shinhan.svg?v=14',
-  './logos/woori.svg?v=14',
-  './logos/kakaobank.svg?v=14',
-  './logos/toss.svg?v=14',
-  './logos/nh.svg?v=14',
-  './logos/lotte.svg?v=14'
+  './icon-180.png?v=15',
+  './icon-192.png?v=15',
+  './icon-512.png?v=15',
+  './favicon.svg?v=15',
+  './logos/kb.svg?v=15',
+  './logos/hana.svg?v=15',
+  './logos/hyundaicard.svg?v=15',
+  './logos/kbank.svg?v=15',
+  './logos/samsungcard.svg?v=15',
+  './logos/shinhan.svg?v=15',
+  './logos/woori.svg?v=15',
+  './logos/kakaobank.svg?v=15',
+  './logos/toss.svg?v=15',
+  './logos/nh.svg?v=15',
+  './logos/lotte.svg?v=15'
 ];
 
 self.addEventListener('install', (event) => {

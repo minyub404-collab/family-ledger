@@ -1,4 +1,5 @@
-/* MYS가계부 v14 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v15 — 파일만 올리면 알아서 척척척
+ * v15: 홈 카드·계좌 행 iOS 스타일 스와이프 삭제(왼쪽으로 쓱 → 빨간 '삭제' 버튼 → 확인 다이얼로그 → 이번 달 내역 삭제) · 이체 자동 분류 줄을 탭하면 생활로 되살리기(취소·환불만 고정) · 캐시 family-ledger-v15
  * v14: 카드·계좌 바텀시트 하단 '이번 달 내역 삭제' 원탭 버튼(확인 다이얼로그 → 해당 계좌·귀속 월 거래·기준 명세 삭제) · 잠금 화면 입장 버튼 타원 CSS 충돌 수정 · 캐시 family-ledger-v14
  * v13: 앱 이름 MYS가계부 · 흰 바탕 하트 앱 아이콘(icon-180/192/512.png, favicon.svg) · 헤더·잠금 화면 하트 로고 · 캐시 family-ledger-v13
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
@@ -25,7 +26,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '14.0.0';
+  var APP_VERSION = '15.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -687,6 +688,7 @@
   function renderCurrentTab() {
     var host = document.getElementById('tabArea');
     if (!host) return;
+    resetSwipeDom();
     if (state.tab === 'ledger') host.innerHTML = ledgerHtml();
     else if (state.tab === 'settings') host.innerHTML = settingsHtml();
     else host.innerHTML = homeHtml();
@@ -728,7 +730,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '14';
+  var LOGO_VER = '15';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -768,9 +770,12 @@
   }
   function acctRowHtml(a) {
     var badge = acctBadgeHtml(a);
-    return '<button type="button" class="acct-row" data-action="open-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name + ' ' + C.fmtWon(a.living) + ' 카테고리별로 보기') + '">' +
+    // v15: 행을 스와이프 래퍼로 감싸고 뒤에 빨간 '삭제' 버튼 — 왼쪽으로 쓱 밀면 노출
+    return '<div class="acct-swipe" data-swipe-id="' + esc(a.id) + '">' +
+      '<button type="button" class="acct-swipe-del" data-action="swipe-delete-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name) + ' 내역 삭제">삭제</button>' +
+      '<button type="button" class="acct-row" data-action="open-acct" data-id="' + esc(a.id) + '" aria-label="' + esc(a.name + ' ' + C.fmtWon(a.living) + ' 카테고리별로 보기') + '">' +
       '<span class="acct-left">' + brandLogoHtml(a.name, a.color) + '<span class="acct-name">' + esc(a.name) + '</span></span>' +
-      '<span class="acct-right"><span class="acct-amt">' + C.fmtWon(a.living) + '</span>' + badge + '</span></button>';
+      '<span class="acct-right"><span class="acct-amt">' + C.fmtWon(a.living) + '</span>' + badge + '</span></button></div>';
   }
   function confirmHtml(who, label, at) {
     var done = at > 0;
@@ -824,15 +829,141 @@
     if (!accId) return;
     showSheet({ kind: 'acct', accountId: String(accId), month: monthKeyNow(), view: 'cat', open: {} });
   }
+  // ═══════════════ 6-3. v15: 홈 카드·계좌 행 스와이프 삭제 ═══════════════
+  // 왼쪽으로 쓱 밀면 행이 손가락을 따라 최대 -80px, 35px 이상 밀고 떼면 열림 고정,
+  // 아니면 0px로 튕겨 복귀. 열려 있을 때 본체를 탭하면 시트 대신 닫힘, 오른쪽으로 밀면 닫힘.
+  var SWIPE_DEL_W = 80;
+  var SWIPE_OPEN_TH = 35;
+  var swipe = { active: false, wrap: null, row: null, pointerId: null, startX: 0, startY: 0, dx: 0, baseX: 0, wasOpen: false, decided: false, horiz: false, suppressClick: false };
+  var swipeOpenWrap = null;
+  function resetSwipeDom() {
+    swipe.active = false; swipe.wrap = null; swipe.row = null; swipe.decided = false; swipe.horiz = false;
+    swipeOpenWrap = null;
+  }
+  function closeSwipe(wrap) {
+    if (!wrap) return;
+    var row = wrap.querySelector ? wrap.querySelector('.acct-row') : null;
+    wrap.classList.remove('is-open', 'is-dragging');
+    if (row) row.style.transform = '';
+    if (swipeOpenWrap === wrap) swipeOpenWrap = null;
+  }
+  function onSwipePointerDown(ev) {
+    // 새 포인터다운 = 새 제스처 — 직전 드래그의 클릭 억제는 여기서 해제
+    swipe.suppressClick = false;
+    if (!state.unlocked || state.sheet || state.dialog) return;
+    if (ev.pointerType === 'mouse' && ev.button !== 0) return;
+    var t = ev.target;
+    if (!t || !t.closest) return;
+    if (t.closest('.acct-swipe-del')) return; // 빨간 삭제 버튼은 그대로 클릭
+    var wrap = t.closest('.acct-swipe');
+    if (!wrap) return;
+    var row = wrap.querySelector('.acct-row');
+    if (!row) return;
+    // 다른 행이 열려 있으면 먼저 부드럽게 닫기 — 이 탭(또는 드래그)은 새 행에 적용
+    if (swipeOpenWrap && swipeOpenWrap !== wrap) {
+      closeSwipe(swipeOpenWrap);
+      swipe.suppressClick = true; // 이 탭은 열린 행을 닫기만 하고 시트를 열지 않음
+    }
+    swipe.active = true;
+    swipe.wrap = wrap; swipe.row = row;
+    swipe.pointerId = ev.pointerId;
+    swipe.startX = ev.clientX; swipe.startY = ev.clientY;
+    swipe.dx = 0; swipe.decided = false; swipe.horiz = false;
+    swipe.wasOpen = wrap.classList.contains('is-open');
+    swipe.baseX = swipe.wasOpen ? -SWIPE_DEL_W : 0;
+  }
+  function onSwipePointerMove(ev) {
+    if (!swipe.active || ev.pointerId !== swipe.pointerId) return;
+    var dx = ev.clientX - swipe.startX;
+    var dy = ev.clientY - swipe.startY;
+    if (!swipe.decided) {
+      if (Math.abs(dx) < 6 && Math.abs(dy) < 6) return;
+      if (Math.abs(dy) > Math.abs(dx)) {
+        // 세로 스크롤 — 스와이프 취소(스크롤에 간섭하지 않음)
+        swipe.active = false; swipe.wrap = null; swipe.row = null;
+        return;
+      }
+      swipe.decided = true; swipe.horiz = true;
+      swipe.wrap.classList.add('is-dragging');
+      try { swipe.row.setPointerCapture(ev.pointerId); } catch (e) {}
+    }
+    swipe.dx = dx;
+    var x = swipe.baseX + dx;
+    if (x > 0) x = 0;
+    if (x < -SWIPE_DEL_W) x = -SWIPE_DEL_W;
+    swipe.row.style.transform = 'translateX(' + x + 'px)';
+    if (ev.cancelable) { try { ev.preventDefault(); } catch (e) {} }
+  }
+  function onSwipePointerEnd(ev, canceled) {
+    if (!swipe.active || (ev && ev.pointerId !== swipe.pointerId)) return;
+    var wrap = swipe.wrap, row = swipe.row;
+    swipe.active = false;
+    if (!wrap) return;
+    wrap.classList.remove('is-dragging');
+    if (swipe.horiz && row) {
+      // 드래그 직후 따라오는 클릭은 시트 오픈으로 이어지지 않게 한 번 무시(다음 pointerdown에서 해제)
+      swipe.suppressClick = true;
+      setTimeout(function () { swipe.suppressClick = false; }, 600);
+      var open;
+      if (canceled) open = swipe.wasOpen;
+      else if (swipe.wasOpen) open = swipe.dx < SWIPE_OPEN_TH;  // 오른쪽으로 35px↑ 밀면 닫힘
+      else open = -swipe.dx >= SWIPE_OPEN_TH;                  // 왼쪽으로 35px↑ 밀면 열림 고정
+      if (open) {
+        row.style.transform = 'translateX(-' + SWIPE_DEL_W + 'px)';
+        wrap.classList.add('is-open');
+        swipeOpenWrap = wrap;
+      } else {
+        row.style.transform = '';
+        wrap.classList.remove('is-open');
+        if (swipeOpenWrap === wrap) swipeOpenWrap = null;
+      }
+    }
+    swipe.wrap = null; swipe.row = null; swipe.decided = false; swipe.horiz = false;
+  }
+  // v14의 시트 하단 삭제와 스와이프 삭제가 같이 쓰는 확인 다이얼로그
+  function openDeleteMonthDialog(accountId, month) {
+    var mkD = month || monthKeyNow();
+    var accD = C.findAccount(state.accounts, accountId);
+    if (!accD) return;
+    var nD = C.monthTransactions(state.txs, mkD).filter(function (t) { return t.accountId === accountId; }).length;
+    var hasStD = !!state.statements[C.stmtKey(mkD, accountId)];
+    if (!nD && !hasStD) { showToast('이번 달 내역이 없어요'); return; }
+    var yD = parseInt(mkD.slice(0, 4), 10);
+    var mD = parseInt(mkD.slice(5, 7), 10);
+    var delParts = [];
+    if (nD > 0) delParts.push('거래 ' + nD + '건');
+    if (hasStD) delParts.push('기준 명세');
+    var delCtx = { accountId: accountId, name: accD.name, month: mkD, m: mD, n: nD };
+    // 조사: '명세' 뒤에는 '를', '거래 N건' 뒤에는 '을'
+    var delJosan = hasStD ? '를' : '을';
+    openDialog({
+      title: accD.name + ' · ' + mD + '월 내역 삭제',
+      message: '"' + accD.name + '"의 ' + yD + '년 ' + mD + '월 ' + delParts.join('·') + delJosan + ' 삭제할까요? 다른 달 내역과 계좌 이름은 유지돼요.',
+      buttons: [
+        { label: '취소', style: 'ghost' },
+        { label: '삭제', style: 'danger', onClick: function () {
+            state.sheetSeq++; state.sheet = null; renderSheet();
+            store.deleteAccountMonth(delCtx.accountId, delCtx.month);
+            renderAll();
+            showToast(delCtx.n > 0
+              ? delCtx.name + ' ' + delCtx.m + '월 내역 ' + delCtx.n + '건을 삭제했어요'
+              : delCtx.name + ' ' + delCtx.m + '월 기준 명세를 삭제했어요');
+          } }
+      ]
+    });
+  }
   function fmtPctText(p) {
     var v = Math.round((Number(p) || 0) * 10) / 10;
     return (v % 1 === 0 ? String(v) : v.toFixed(1)) + '%';
   }
-  // 시트 안 거래 줄: 누르면 분류(생활 → 제외 → 사업) 순환. 취소·이체 줄은 고정.
+  // 시트 안 거래 줄: 누르면 분류(생활 → 제외 → 사업 → 생활) 순환.
+  // v15: 취소·환불(isCancel)만 고정 — 이체(isTransfer/cls 'transfer') 줄은 탭하면 생활로 되살림
   function acctTxRowHtml(t) {
-    var isT = !!(t.isCancel || t.isTransfer || t.cls === 'transfer');
+    var isCancelRow = !!t.isCancel;
+    var isTransferRow = !!(t.isTransfer || t.cls === 'transfer');
+    var isT = isCancelRow || isTransferRow;
     var cls = isT ? 'transfer' : (t.cls === 'special' ? 'special' : (t.cls === 'business' ? 'business' : 'living'));
-    var chip = t.cls === 'transfer' ? (t.isCancel ? '취소' : '이체') : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활'));
+    var chip = isCancelRow ? '취소' : (isTransferRow ? '이체' : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활')));
     var dateTxt = (t.date || '').slice(5).replace('-', '.');
     var subParts = [];
     if (t.billingMonth && t.billingMonth !== (t.date || '').slice(0, 7)) subParts.push(t.date + ' 결제');
@@ -845,11 +976,12 @@
         '<span class="cls c-' + cls + '">' + chip + '</span>' +
       '</span>' +
       (sub ? '<span class="lr-sub">' + esc(sub) + '</span>' : '');
-    if (isT) {
+    if (isCancelRow) {
       return '<div class="lrow srow"><div class="lrow-main srow-main">' + inner + '</div></div>';
     }
+    var aria = t.merchant + ' ' + C.fmtWon(t.amount) + ' ' + chip + (isTransferRow ? ' — 눌러서 생활로 바꾸기' : ' — 눌러서 분류 바꾸기');
     return '<div class="lrow srow"><button type="button" class="lrow-main srow-main" data-action="cycle-class" data-id="' + esc(t.id) +
-      '" aria-label="' + esc(t.merchant + ' ' + C.fmtWon(t.amount) + ' ' + chip + ' — 눌러서 분류 바꾸기') + '">' + inner + '</button></div>';
+      '" aria-label="' + esc(aria) + '">' + inner + '</button></div>';
   }
   function catBlockHtml(g, open) {
     var width = Math.max(2, Math.min(100, Number(g.pct) || 0));
@@ -1085,17 +1217,19 @@
       return html;
     }
     html += list.map(function (t) {
-      var isT = (t.isCancel || t.isTransfer || t.cls === 'transfer');
+      var isTransferRow = !!(t.isTransfer || t.cls === 'transfer');
+      var isT = !!t.isCancel || isTransferRow;
       var cls = isT ? 'transfer' : (t.cls === 'special' ? 'special' : (t.cls === 'business' ? 'business' : 'living'));
-      var chip = t.cls === 'transfer' ? (t.isCancel ? '취소' : '이체') : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활'));
+      var chip = t.isCancel ? '취소' : (isTransferRow ? '이체' : (cls === 'special' ? '제외' : (cls === 'business' ? '사업' : '생활')));
       var dateYm = (t.date || '').slice(0, 7);
       var subParts = [accName[t.accountId] || t.accountId];
       if (t.billingMonth && t.billingMonth !== dateYm) subParts.push(t.date + ' 결제');
       if (t.note) subParts.push(t.note);
       var sub = subParts.join(' · ');
-      var chipHtml = (t.isCancel || t.isTransfer)
-        ? '<span class="cls c-transfer" aria-label="' + chip + '">' + chip + '</span>'
-        : '<button type="button" class="cls c-' + cls + '" data-action="cycle-class" data-id="' + esc(t.id) + '" aria-label="분류 ' + chip + ' — 눌러서 바꾸기">' + chip + '</button>';
+      // v15: 취소·환불만 고정 — 이체 줄도 탭하면 생활로 되살림
+      var chipHtml = t.isCancel
+        ? '<span class="cls c-transfer" aria-label="취소">취소</span>'
+        : '<button type="button" class="cls c-' + cls + '" data-action="cycle-class" data-id="' + esc(t.id) + '" aria-label="분류 ' + chip + (isTransferRow ? ' — 눌러서 생활로 바꾸기' : ' — 눌러서 바꾸기') + '">' + chip + '</button>';
       return '<div class="lrow">' +
         '<button type="button" class="lrow-main" data-action="open-tx" data-id="' + esc(t.id) + '">' +
           '<span class="lrow-top"><span class="lr-date">' + esc(t.date.slice(5).replace('-', '.')) + '</span>' +
@@ -1116,8 +1250,13 @@
   }
   function cycleCls(id) {
     var t = findTx(id); if (!t) return;
-    if (t.isCancel || t.isTransfer) { showToast('취소·이체 줄은 분류를 바꿀 수 없어요'); return; }
-    var cls = (t.cls === 'transfer') ? 'living' : C.nextClass(t.cls);
+    // v15: 취소·환불만 고정. 이체로 자동 분류된 줄(예: 하나은행 대출이자)은 탭하면 생활로 되살림
+    if (t.isCancel) { showToast('취소·환불 줄은 분류를 바꿀 수 없어요'); return; }
+    if (t.isTransfer || t.cls === 'transfer') {
+      store.updateTx(id, { cls: 'living', isTransfer: false, updatedAt: Date.now() });
+      return;
+    }
+    var cls = C.nextClass(t.cls);
     store.updateTx(id, { cls: cls, updatedAt: Date.now() });
   }
 
@@ -1891,8 +2030,9 @@
     var accId = (accEl && C.findAccount(state.accounts, accEl.value)) ? accEl.value : sh.draft.accountId;
     var who = (whoEl && C.WHO_MAP[whoEl.value]) ? whoEl.value : 'my';
     var note = noteEl ? String(noteEl.value || '').trim().slice(0, 80) : '';
+    // v15: 편집 시트에서 이체 줄을 생활로 바꾸면 isTransfer 플래그도 함께 해제(그 반대도 동일)
     var patch = {
-      date: date, merchant: merchant, amount: amount, cls: sh.draft.cls,
+      date: date, merchant: merchant, amount: amount, cls: sh.draft.cls, isTransfer: sh.draft.cls === 'transfer',
       accountId: accId, who: who, note: note, updatedAt: Date.now()
     };
     var id = sh.id;
@@ -2034,43 +2174,26 @@
       case 'prev-month': shiftMonth(-1); break;
       case 'next-month': shiftMonth(1); break;
       case 'today-month': goToday(); break;
-      case 'open-acct':
+      case 'open-acct': {
+        // v15: 스와이프 직후 클릭은 무시, 열린 행 본체를 탭하면 시트 대신 스와이프 닫기
+        if (swipe.suppressClick) { swipe.suppressClick = false; break; }
+        var swWrap = (el.closest ? el.closest('.acct-swipe') : null);
+        if (swWrap && swWrap.classList.contains('is-open')) { closeSwipe(swWrap); break; }
+        if (swipeOpenWrap) { closeSwipe(swipeOpenWrap); break; }
         openAcctSheet(el.getAttribute('data-id'));
         break;
+      }
       case 'acct-close': closeSheet(); break;
       case 'acct-delete-month': {
         // v14: 카드·계좌 시트에서 이번 달(귀속 월) 내역 + 기준 명세를 원탭 삭제
         var shD = state.sheet;
         if (!shD || shD.kind !== 'acct') break;
-        var mkD = shD.month || monthKeyNow();
-        var accD = C.findAccount(state.accounts, shD.accountId);
-        if (!accD) break;
-        var nD = C.monthTransactions(state.txs, mkD).filter(function (t) { return t.accountId === shD.accountId; }).length;
-        var hasStD = !!state.statements[C.stmtKey(mkD, shD.accountId)];
-        if (!nD && !hasStD) { showToast('이번 달 내역이 없어요'); break; }
-        var yD = parseInt(mkD.slice(0, 4), 10);
-        var mD = parseInt(mkD.slice(5, 7), 10);
-        var delParts = [];
-        if (nD > 0) delParts.push('거래 ' + nD + '건');
-        if (hasStD) delParts.push('기준 명세');
-        var delCtx = { accountId: shD.accountId, name: accD.name, month: mkD, m: mD, n: nD };
-        // 조사: '명세' 뒤에는 '를', '거래 N건' 뒤에는 '을'
-        var delJosan = hasStD ? '를' : '을';
-        openDialog({
-          title: accD.name + ' · ' + mD + '월 내역 삭제',
-          message: '"' + accD.name + '"의 ' + yD + '년 ' + mD + '월 ' + delParts.join('·') + delJosan + ' 삭제할까요? 다른 달 내역과 계좌 이름은 유지돼요.',
-          buttons: [
-            { label: '취소', style: 'ghost' },
-            { label: '삭제', style: 'danger', onClick: function () {
-                state.sheetSeq++; state.sheet = null; renderSheet();
-                store.deleteAccountMonth(delCtx.accountId, delCtx.month);
-                renderAll();
-                showToast(delCtx.n > 0
-                  ? delCtx.name + ' ' + delCtx.m + '월 내역 ' + delCtx.n + '건을 삭제했어요'
-                  : delCtx.name + ' ' + delCtx.m + '월 기준 명세를 삭제했어요');
-              } }
-          ]
-        });
+        openDeleteMonthDialog(shD.accountId, shD.month || monthKeyNow());
+        break;
+      }
+      case 'swipe-delete-acct': {
+        // v15: 홈 행 스와이프로 노출된 빨간 '삭제' 버튼 — v14와 같은 확인 다이얼로그
+        openDeleteMonthDialog(el.getAttribute('data-id'), monthKeyNow());
         break;
       }
       case 'acct-rename-open': {
@@ -2269,6 +2392,11 @@
     document.addEventListener('click', onDocumentClick);
     document.addEventListener('input', onDocumentInput);
     document.addEventListener('change', onDocumentChange);
+    // v15: 홈 카드·계좌 행 스와이프 삭제(포인터 이벤트 — 터치·마우스 공통)
+    document.addEventListener('pointerdown', onSwipePointerDown);
+    document.addEventListener('pointermove', onSwipePointerMove);
+    document.addEventListener('pointerup', function (ev) { onSwipePointerEnd(ev, false); });
+    document.addEventListener('pointercancel', function (ev) { onSwipePointerEnd(ev, true); });
     // v12: 로고 이미지 로드 실패 시 글자 폴백
     document.addEventListener('error', function (ev) {
       var t = ev.target;
