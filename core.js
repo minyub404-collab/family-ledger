@@ -1,7 +1,9 @@
-/* MYS가계부 v20 — 공용 순수 로직 (DOM 없음)
+/* MYS가계부 v22 — 공용 순수 로직 (DOM 없음)
  * index.html에서 config.js 다음, app.js 앞에 로드됩니다.
  * 브라우저(window.FL_CORE)와 단위 테스트(Python/브라우저)에서 그대로 씁니다.
  *
+ * v22: '🏠 관리비' 카테고리 추가 — 관리비·아파트관리비·관리사무소·아파트아이, 전기요금(한국전력·한전),
+ *      도시가스(예스코·코원에너지·삼천리), 수도요금(상하수도)을 묶고 새로 읽은 줄은 고정비(fixed)로 기본 제안.
  * 핵심 규칙 (v20)
  *  - 총지출 = 순 생활비(living) + 고정비(fixed) + 사업지출비(business)
  *      · 제외(special) · 이체·카드대금·취소(transfer)는 총지출에서 빠짐
@@ -777,7 +779,7 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
-      else if (/고정|적금|저축|fixed|savings/i.test(cat)) cls = 'fixed';
+      else if (/고정|적금|저축|관리비|maintenance|fixed|savings/i.test(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
@@ -1003,7 +1005,7 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
-      else if (/고정|적금|저축|fixed|savings/i.test(cat)) cls = 'fixed';
+      else if (/고정|적금|저축|관리비|maintenance|fixed|savings/i.test(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
@@ -1053,9 +1055,17 @@
   // v16: '스마트출금'·'스마트이체' 안의 '마트'가 '마트·식료품'으로 오탐되던 문제 수정(inferCategory에서 '스마트…'를 잠시 빼고 매칭).
   // v20: '💰 적금' 카테고리 추가 — 적금·청약·연금저축·IRP·ISA를 묶고, 다른 카테고리보다 앞에 둬
   //      '연금저축보험' 같은 상호도 적금으로 잡히게 합니다(고정비 기본 제안 · 홈 '적금' 칸 집계).
+  // v22: '🏠 관리비' 카테고리 추가 — 아파트 관리비·관리사무소·입주자대표·아파트아이,
+  //      전기요금(한국전력·한전)·도시가스(예스코·코원에너지·삼천리)·수도요금(상하수도)을 묶고,
+  //      적금 다음·보험·통신 앞에 둬 '아파트관리비'·'가스요금'이 다른 카테고리로 새지 않게 합니다.
   var CATEGORIES = [
     { id: 'savings', name: '적금', icon: '💰', color: '#facc15', keywords: [
       '적금', '청약', '주택청약', '자유적금', '정기적금', '예적금', '연금저축', 'irp', 'isa'
+    ] },
+    { id: 'maintenance', name: '관리비', icon: '🏠', color: '#4ade80', keywords: [
+      '관리비', '아파트관리비', '공동관리비', '관리사무소', '입주자대표', '아파트아이',
+      '전기요금', '전기세', '한국전력', '한전', '도시가스', '가스요금', '서울도시가스', '예스코', '코원에너지', '삼천리',
+      '수도요금', '상하수도'
     ] },
     { id: 'insurance', name: '보험', icon: '🛡️', color: '#60a5fa', keywords: [
       '보험', '손해보험', '생명보험', '화재', '메리츠', 'db손해', 'db손', '롯데손해', '롯데손', '삼성화재', '삼성화',
@@ -1089,7 +1099,7 @@
       '이니시스', '올리브영', '쇼핑', '가전', '문구', '하이마트', '컬리'
     ] },
     { id: 'care', name: '병원·미용·생활', icon: '🏥', color: '#f87171', keywords: [
-      '병원', '의원', '치과', '한의원', '약국', 'hair', '헤어', '미용', '철물', '세탁', '관리비',
+      '병원', '의원', '치과', '한의원', '약국', 'hair', '헤어', '미용', '철물', '세탁',
       '전기', '가스', '수도', '이발', '피부', '안경'
     ] },
     { id: 'etc', name: '기타', icon: '📦', color: '#94a3b8', keywords: [] }
@@ -1156,14 +1166,15 @@
   }
 
   // v19: 고정비 기본 제안 — 새로 읽은 줄에만 쓰고, 이미 저장된 분류는 건드리지 않습니다.
-  //  · 카테고리가 적금(v20)·보험·통신·렌탈·구독이거나,
+  //  · 카테고리가 적금(v20)·관리비(v22)·보험·통신·렌탈·구독이거나,
   //  · 상호·메모에 보험·통신·렌탈·구독·적금·청약·대출이자 키워드가 있을 때만 '고정비'(fixed).
   //  · 취소·환불·이체로 판정된 줄에는 쓰지 않습니다.
   var FIXED_KEYWORDS = ['보험', '통신', '렌탈', '구독', '적금', '청약', '대출이자', '이자납부', '이자 납부'];
   function isFixedSuggested(merchant, note) {
     var cat = inferCategory(merchant, note);
     // v20: 적금 카테고리(적금·청약·연금저축·IRP·ISA)도 고정비로 제안
-    if (cat === 'savings' || cat === 'insurance' || cat === 'telecom') return true;
+    // v22: 관리비 카테고리(관리비·전기요금·도시가스·수도요금)도 고정비로 제안
+    if (cat === 'savings' || cat === 'maintenance' || cat === 'insurance' || cat === 'telecom') return true;
     var text = [merchant == null ? '' : merchant, note == null ? '' : note].join(' ').toLowerCase();
     for (var i = 0; i < FIXED_KEYWORDS.length; i++) {
       if (text.indexOf(FIXED_KEYWORDS[i]) !== -1) return true;
@@ -1173,7 +1184,7 @@
   // 새로 읽은 줄의 기본 분류 제안: 확실한 고정비면 'fixed', 아니면 'living'.
   function suggestClass(merchant, note, category) {
     var cat = normalizeCategory(category);
-    if (cat === 'savings' || cat === 'insurance' || cat === 'telecom') return 'fixed';
+    if (cat === 'savings' || cat === 'maintenance' || cat === 'insurance' || cat === 'telecom') return 'fixed';
     if (isFixedSuggested(merchant, note)) return 'fixed';
     return 'living';
   }

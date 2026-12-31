@@ -1,6 +1,8 @@
-# MYS가계부 v21 (family-ledger)
+# MYS가계부 v22 (family-ledger)
 
 부부 2인 전용 **월말 결산 가계부 PWA**입니다. 단일 정적 사이트(HTML/CSS/JS)라 GitHub Pages에 그대로 올릴 수 있고, 아이폰 Safari에서 **공유 → 홈 화면에 추가**로 앱처럼 열 수 있습니다.
+
+**v22 한 줄 요약: 자동분류에 **`🏠 관리비`** 카테고리를 추가했습니다 — `관리비 · 아파트관리비 · 공동관리비 · 관리사무소 · 입주자대표 · 아파트아이`와 `전기요금 · 전기세 · 한국전력 · 한전 · 도시가스 · 가스요금 · 서울도시가스 · 예스코 · 코원에너지 · 삼천리 · 수도요금 · 상하수도`를 묶고, `적금` 바로 뒤·보험·통신 앞에 둬 다른 카테고리로 새지 않게 했습니다. 새로 읽은 줄이 `관리비` 카테고리면 **`고정비`(`cls: 'fixed'`)로 기본 제안**하고(이미 저장된 분류·카테고리는 덮어쓰지 않음), 거래 수정 시트에서 `관리비`를 고르면 생활이던 줄은 분류도 `고정비`로 바뀝니다. `config.js`·`FIRESTORE_RULES.txt`는 v21 그대로(변경 없음). `sw.js` `family-ledger-v22`, 전 파일 `?v=22`, `APP_VERSION = 22.0.0`.
 
 **v21 한 줄 요약: 홈의 카드·계좌 행 오른쪽에 붙던 회색 **`명세 없음`** 배지를 없앴습니다 — 기준 총액(명세 총액)이 없는 계좌는 **배지를 아예 그리지 않고 금액만** 오른쪽에 깔끔하게 정렬되고, 카드·계좌 시트 헤더의 `명세 없음` 배지도 같이 사라집니다. 기준 총액이 있는 계좌는 그대로: 일치 `✓`(초록) · 차이 `차이 ±X원`(빨강). 명세서 업로드 결과 시트의 `금액 수정`(기준 총액 직접 입력) 기능은 그대로라 필요하면 언제든 총액을 넣어 대조할 수 있습니다. 계산·데이터(`core.js`·`config.js`·`FIRESTORE_RULES.txt`)는 변경 없음. `sw.js` `family-ledger-v21`, 전 파일 `?v=21`, `APP_VERSION = 21.0.0`.
 
@@ -34,7 +36,7 @@
 - **설정 탭 카드 3개**: ① Gemini API 키(`✓ 연결됨 (자동 인식 중)` 배지, 키 변경/삭제, 모델·보안·발급 안내는 접기) ② 계좌·카드 & 하나은행 실적(접기) ③ 공유·백업(Firebase 상태 한 줄, JSON 백업/복원, CSV, 샘플, 초기화, CSV 붙여넣기는 접기)
 - **기존 데이터 그대로 호환**: localStorage 키(`family_ledger_*_v2`)와 Firestore 경로·스키마(`entries`·`statements`·`confirms`·`meta/settings`) 동일. 이미 저장한 Gemini 키(`family_ledger_gemini_key_v2` / `geminiApiKey`)를 그대로 읽습니다
 - **모드**: `config.js`의 `firebaseConfig`가 비어 있으면 `로컬 저장 모드`(localStorage), 채우면 `실시간 부부 공유 모드`(Firestore). v18부터 `firebaseConfig`가 채워져 있어 앱 첫 화면에서 정한 가족 비밀번호로 실시간 동기화를 연결합니다(Firestore Database·규칙 게시 전에는 설정에 안내 표시)
-- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v21`)
+- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v22`)
 
 ## 파일 구성
 
@@ -44,7 +46,7 @@
 | `config.js` | 공개 설정 (Firebase 설정, 가족 코드 해시, 앱 이름). **비밀번호 원문·API 키·개인정보 금지** |
 | `core.js` | DOM 없는 순수 로직 (합계 대조 검증, 중복·취소·이체 감지, 결산 계산, v8 자동 카테고리 분류 `inferCategory`·묶음 집계 `groupByCategory`, CSV 파서, Gemini JSON 정규화, v4 자동 판별 `guessIssuer`·`guessMonth`·`matchAccount`·`normalizeAiV4`, 백업, 가상 샘플 데이터) |
 | `app.js` | 3개 탭(홈·내역·설정) 렌더링, v8 카드·계좌 카테고리 시트, 잠금, 로컬/Firestore 저장소, 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기 |
-| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v21'`) |
+| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v22'`) |
 | `logos/*.svg` | v12 카드·은행 실제 로고 타일 11종 (48×48 라운드 타일 SVG, 로컬 번들) |
 | `manifest.json` | PWA 매니페스트 |
 | `icon-180.png` / `icon-192.png` / `icon-512.png` | 홈 화면 아이콘 (v13: 흰 바탕 + 하트) |

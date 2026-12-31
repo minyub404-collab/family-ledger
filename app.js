@@ -1,4 +1,5 @@
-/* MYS가계부 v21 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v22 — 파일만 올리면 알아서 척척척
+ * v22: '🏠 관리비' 카테고리 추가(관리비·아파트관리비·관리사무소·아파트아이·전기요금·도시가스·수도요금) — 새로 읽은 줄은 고정비 기본 제안 · 수정 시트에서 '관리비'를 고르면 생활→고정비 · 캐시 family-ledger-v22
  * v21: '명세 없음' 배지 제거 — 기준 총액이 없는 카드·계좌는 홈 행·시트 헤더 모두 배지 없이 금액만(맞음 ✓ · 차이 ±X원 배지는 그대로) · 캐시 family-ledger-v21
  * v20: 홈 3칸(순 생활비/고정비/사업지출비) 바로 아래 미니 3칸 '적금·배달·유류비' 추가(총지출에 다시 더하지 않는 교차 요약) · 카테고리 '💰 적금' 신설(적금·청약·연금저축·IRP·ISA, 새로 읽은 줄은 고정비로 기본 제안) · 거래 수정 시트에 카테고리 선택(적금 고르면 생활→고정비) · 캐시 family-ledger-v20
  * v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 — 홈 큰 숫자를 '총지출'로 바꾸고 바로 아래 3칸(순 생활비/고정비/사업지출비) + 카드대금·이체·제외 별도 한 줄 · 거래 분류에 '고정비(fixed)' 추가(생활 → 고정 → 사업 → 제외 1탭 순환, 수정 시트 5칩) · 새로 읽은 줄에만 보험·통신·렌탈·구독·적금·청약·대출이자 키워드로 고정비 기본 제안(저장된 분류는 건드리지 않음) · 캐시 family-ledger-v19
@@ -32,7 +33,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '21.0.0';
+  var APP_VERSION = '22.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -790,7 +791,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '21';
+  var LOGO_VER = '22';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -2177,6 +2178,7 @@
       return '<option value="' + esc(w.id) + '"' + (w.id === d.who ? ' selected' : '') + '>' + esc(w.label) + '</option>';
     }).join('');
     // v20: 카테고리 선택 — 수동 지정(없으면 자동 분류). '적금'을 고르면 생활이던 줄은 분류도 고정비로 바꿉니다.
+    // v22: '관리비'를 골라도 마찬가지로 생활 → 고정비.
     var draftCat = C.normalizeCategory(d.category) || '';
     var autoCatId = C.inferCategory(d.merchant, d.note || '');
     var autoMeta = C.CATEGORY_MAP[autoCatId] || C.CATEGORY_MAP.etc;
@@ -2190,7 +2192,7 @@
         '<div class="sheet-head"><h3>거래 수정</h3><button type="button" class="sheet-x" data-action="tx-close" aria-label="닫기">✕</button></div>' +
         '<div class="efield"><label>분류 — 눌러서 바꾸기</label><div class="chips">' + chips + '</div></div>' +
         '<div class="efield"><label for="txCategory">카테고리</label><select id="txCategory" class="input">' + catOpts + '</select>' +
-          '<div class="efield-hint">고르지 않으면 상호·메모로 자동 분류돼요. ‘적금’을 고르면 분류도 고정비로 바뀌어요.</div></div>' +
+          '<div class="efield-hint">고르지 않으면 상호·메모로 자동 분류돼요. ‘적금’·‘관리비’를 고르면 분류도 고정비로 바뀌어요.</div></div>' +
         '<div class="efield"><label for="txMerchant">상호</label><input id="txMerchant" class="input" type="text" value="' + esc(d.merchant) + '" maxlength="60"></div>' +
         '<div class="efield e2">' +
           '<div><label for="txAmount">금액</label><input id="txAmount" class="input" type="text" inputmode="numeric" value="' + esc(C.fmtNum(d.amount)) + '"></div>' +
@@ -2231,7 +2233,7 @@
     var category = catEl ? (C.normalizeCategory(catEl.value) || '') : (C.normalizeCategory(sh.draft.category) || '');
     // v15: 편집 시트에서 이체 줄을 생활로 바꾸면 isTransfer 플래그도 함께 해제(그 반대도 동일)
     var cls = sh.draft.cls;
-    if (category === 'savings' && cls === 'living') cls = 'fixed';
+    if ((category === 'savings' || category === 'maintenance') && cls === 'living') cls = 'fixed';
     var patch = {
       date: date, merchant: merchant, amount: amount, cls: cls, isTransfer: cls === 'transfer',
       accountId: accId, who: who, note: note, category: category, updatedAt: Date.now()
@@ -2569,12 +2571,13 @@
     if (t.id === 'fileInput') { onUploadFiles(ev); return; }
     if (t.id === 'restoreFile') { onRestoreFile(ev); return; }
     // v20: 거래 수정 시트 카테고리 선택 — 적금을 고르면 생활이던 줄은 분류도 고정비로
+    // v22: 관리비도 같음 — 관리비를 고르면 생활이던 줄은 분류도 고정비로
     if (t.id === 'txCategory') {
       var shC = state.sheet;
       if (!shC || shC.kind !== 'tx') return;
       var cv = C.normalizeCategory(t.value) || '';
       shC.draft.category = cv;
-      if (cv === 'savings' && shC.draft.cls === 'living') {
+      if ((cv === 'savings' || cv === 'maintenance') && shC.draft.cls === 'living') {
         shC.draft.cls = 'fixed';
         $$('#sheetRoot .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-cls') === 'fixed'); });
       }

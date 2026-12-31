@@ -1,6 +1,7 @@
-/* MYS가계부 v21 — 오프라인 캐시 Service Worker
+/* MYS가계부 v22 — 오프라인 캐시 Service Worker
  * 전략: 같은 origin GET 요청은 network-first(온라인이면 항상 최신 응답 + 캐시 갱신),
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
+ * v22: '🏠 관리비' 카테고리 추가(관리비·전기요금·도시가스·수도요금, 새로 읽은 줄 고정비 기본 제안 · 수정 시트에서 고르면 생활→고정비) · 전 파일 ?v=22
  * v21: '명세 없음' 배지 제거 — 기준 총액 없는 카드·계좌는 홈 행·시트 헤더 모두 배지 없이 금액만(✓ · 차이 ±X원 배지는 유지) · 전 파일 ?v=21
  * v20: 홈 3칸 아래 미니 3칸 '적금·배달·유류비'(총지출에 더하지 않는 교차 요약) · '💰 적금' 카테고리(적금·청약·연금저축·IRP·ISA, 새로 읽은 줄 고정비 기본 제안) · 거래 수정 시트 카테고리 선택 · 전 파일 ?v=20
  * v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 · 홈 히어로 3칸 분해 · 거래 분류에 '고정비(fixed)' 추가(생활 → 고정 → 사업 → 제외) · 전 파일 ?v=19
@@ -17,29 +18,29 @@
  *     구버전 index.html + 신버전 app.js 엇박자를 없앤다.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v21';
+const CACHE_NAME = 'family-ledger-v22';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './config.js?v=21',
-  './core.js?v=21',
-  './app.js?v=21',
-  './manifest.json?v=21',
-  './icon-180.png?v=21',
-  './icon-192.png?v=21',
-  './icon-512.png?v=21',
-  './favicon.svg?v=21',
-  './logos/kb.svg?v=21',
-  './logos/hana.svg?v=21',
-  './logos/hyundaicard.svg?v=21',
-  './logos/kbank.svg?v=21',
-  './logos/samsungcard.svg?v=21',
-  './logos/shinhan.svg?v=21',
-  './logos/woori.svg?v=21',
-  './logos/kakaobank.svg?v=21',
-  './logos/toss.svg?v=21',
-  './logos/nh.svg?v=21',
-  './logos/lotte.svg?v=21'
+  './config.js?v=22',
+  './core.js?v=22',
+  './app.js?v=22',
+  './manifest.json?v=22',
+  './icon-180.png?v=22',
+  './icon-192.png?v=22',
+  './icon-512.png?v=22',
+  './favicon.svg?v=22',
+  './logos/kb.svg?v=22',
+  './logos/hana.svg?v=22',
+  './logos/hyundaicard.svg?v=22',
+  './logos/kbank.svg?v=22',
+  './logos/samsungcard.svg?v=22',
+  './logos/shinhan.svg?v=22',
+  './logos/woori.svg?v=22',
+  './logos/kakaobank.svg?v=22',
+  './logos/toss.svg?v=22',
+  './logos/nh.svg?v=22',
+  './logos/lotte.svg?v=22'
 ];
 
 self.addEventListener('install', (event) => {
