@@ -1,5 +1,6 @@
-/* 우리집 가계부 v8 — 파일만 올리면 알아서 척척척
+/* 우리집 가계부 v9 — 파일만 올리면 알아서 척척척
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
+ * v9: iOS Safari 캐시 엇박자(구버전 index.html + 신버전 app.js) 영구 수정 — HTML·CSS·JS 같은 버전 보장
  * v8: 홈 카드·계좌 행을 누르면 카테고리별 묶음 바텀시트 (카테고리별 / 전체)
  * 순수 계산·파서·검증은 core.js(window.FL_CORE)에 있습니다.
  */
@@ -16,7 +17,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '8.0.0';
+  var APP_VERSION = '9.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -1966,7 +1967,18 @@
   function registerServiceWorker() {
     if (!('serviceWorker' in navigator)) return;
     if (window.self !== window.top) return;
-    try { navigator.serviceWorker.register('./sw.js').catch(function () {}); } catch (e) {}
+    try {
+      // v9: 새 Service Worker가 페이지를 넘겨받으면 한 번만 새로고침해
+      // 새 index.html(CSS)과 새 app.js가 항상 같은 버전으로 함께 로드되게 한다.
+      var hadController = !!navigator.serviceWorker.controller;
+      var reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', function () {
+        if (!hadController || reloaded) return;
+        reloaded = true;
+        window.location.reload();
+      });
+      navigator.serviceWorker.register('./sw.js').catch(function () {});
+    } catch (e) {}
   }
 
   // ═══════════════ 14. 부팅 ═══════════════
