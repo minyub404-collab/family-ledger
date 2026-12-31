@@ -1,4 +1,4 @@
-/* 우리집 가계부 v4 — 파일만 올리면 알아서 척척척
+/* 우리집 가계부 v6 — 파일만 올리면 알아서 척척척
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
  * 순수 계산·파서·검증은 core.js(window.FL_CORE)에 있습니다.
  */
@@ -15,7 +15,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : '우리집 가계부';
-  var APP_VERSION = '5.0.0';
+  var APP_VERSION = '6.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -1085,7 +1085,12 @@
       '   - 내 계좌 간 이체, 적금 이동, 카드대금 출금 줄은 isTransfer=true.\n' +
       '   - category는 "생활" | "특별제외" | "사업" | "이체·취소" 중 하나 (현서중기 사업비는 "사업").\n' +
       '   - 날짜에 연도가 없으면 MM-DD 형식도 가능.\n' +
-      '   - 페이지 머리글·합계·소계·안내문은 거래가 아니므로 넣지 마세요. 페이지가 겹쳐 같은 거래가 반복되면 한 번만 넣으세요.';
+      '   - 페이지 머리글·합계·소계·안내문은 거래가 아니므로 넣지 마세요. 페이지가 겹쳐 같은 거래가 반복되면 한 번만 넣으세요.\n' +
+      '5) 빠짐없이 추출: 첨부된 명세서/PDF의 모든 페이지에 적힌 거래 줄을 날짜와 상관없이 1줄도 빠짐없이 전부 추출하세요. 뒷페이지·하단의 거래도 빠뜨리지 마세요.\n' +
+      '6) 과거 날짜 거래도 포함: 특히 명세서 귀속 월과 다른 과거 날짜의 거래(예: 전월 말일 결제, 무이자/유이자 할부 회차 2/6, 2/3, 9/24 등)도 이번 명세서 청구액(statementTotal)에 포함되므로 절대 제외하지 마세요. 날짜가 statementMonth와 다른 달이어도 transactions에서 빼지 말고 명세서에 적힌 날짜 그대로 넣으세요.\n' +
+      '7) 할부 금액: 할부 항목의 amount는 원금 총액("이용 금액 695,400원" 등)이 아니라 오른쪽에 크게 표시된 "이번 달 청구액"(예: 115,000)만 사용하세요.\n' +
+      '8) 합계 검증: 합계(statementTotal)가 모든 transactions[].amount의 합과 일치하는지 추출 후 스스로 한 번 검증하세요. 합이 맞지 않으면 빠진 줄이 없는지 모든 페이지를 다시 확인해 보정하세요.\n' +
+      '9) 보조 숫자 제외: 반대로 상단의 "결제 후 잔액", "적립 예정 포인트", "이용 금액"(할부 총액) 같은 보조 숫자는 거래 금액으로 중복 추출하지 마세요.';
   }
   function geminiSchema() {
     return {
@@ -1200,7 +1205,9 @@
       }
       var m = order[idx];
       tried.push(m);
-      return callGeminiOne(key, m, atts, names).catch(function (err) {
+      return callGeminiOne(key, m, atts, names).then(function (text) {
+        return { text: text, model: m, tried: tried.slice() };
+      }).catch(function (err) {
         if (isGeminiModelMissing(err)) {
           if (idx + 1 < order.length) return next(idx + 1);
           var detail = geminiErrorDetail(err);
@@ -1233,6 +1240,28 @@
     if (!files.length) return;
     handleUpload(files);
   }
+  function updateLoadingLabel(seq, label) {
+    if (state.sheetSeq !== seq || !state.sheet || state.sheet.kind !== 'ai' || state.sheet.phase !== 'loading') return;
+    state.sheet.label = label;
+    var el = document.querySelector('.loading-title');
+    if (el) el.textContent = label;
+  }
+  // v6 보조 안전장치: 기본 모델(3.5-flash-lite)이 낸 결과의 합계 차이가 0이 아니면
+  // gemini-3.8-flash로 1회 더 읽어 차이(|diff|)가 더 작은(0원 포함) 결과를 채택한다.
+  var ACCURACY_RETRY_MODEL = 'gemini-3.8-flash';
+  function parseAiText(text, names) {
+    return C.normalizeAiV4(text, { filename: names.join(' '), year: new Date().getFullYear(), defaultMonth: curMonthKey() });
+  }
+  function aiDiffAbs(parsed) {
+    var chk = C.captureCheck((parsed && parsed.rows) || [], parsed ? parsed.statementTotal : 0);
+    return { hasTotal: !!chk.hasTotal, diff: chk.diff, abs: Math.abs(chk.diff) };
+  }
+  function pickMoreAccurateAi(primary, primaryDiff, retry) {
+    if (!retry || !retry.ok || !retry.rows || !retry.rows.length) return primary;
+    var b = aiDiffAbs(retry);
+    if (!b.hasTotal) return primary;
+    return (b.abs < primaryDiff.abs) ? retry : primary;
+  }
   function handleUpload(files) {
     var names = [], accepted = [], notes = [], total = 0;
     files.forEach(function (file, fi) {
@@ -1257,11 +1286,29 @@
       });
     });
     Promise.all(jobs).then(function (atts) {
-      return callGemini(geminiKey(), geminiModel(), atts, names);
-    }).then(function (text) {
-      if (state.sheetSeq !== mySeq) return;
-      var parsed = C.normalizeAiV4(text, { filename: names.join(' '), year: new Date().getFullYear(), defaultMonth: curMonthKey() });
-      if (!parsed.ok) throw new Error(parsed.error || '응답을 읽지 못했어요');
+      var key = geminiKey();
+      return callGemini(key, geminiModel(), atts, names).then(function (res) {
+        if (state.sheetSeq !== mySeq) return null;
+        var parsed = parseAiText(res.text, names);
+        if (!parsed.ok) throw new Error(parsed.error || '응답을 읽지 못했어요');
+        var usedModel = cleanModelName(res.model);
+        var triedModels = Array.isArray(res.tried) ? res.tried : [usedModel];
+        var firstDiff = aiDiffAbs(parsed);
+        // statementTotal > 0이고 추출 합계와 차이가 0이 아닐 때만:
+        // 이번 모델이 gemini-3.5-flash-lite였고 아직 gemini-3.8-flash를 안 써 봤다면 1회 더 정확히 읽어 비교
+        if (!firstDiff.hasTotal || firstDiff.diff === 0) return parsed;
+        if (usedModel !== DEFAULT_GEMINI_MODEL) return parsed;
+        if (triedModels.indexOf(ACCURACY_RETRY_MODEL) >= 0) return parsed;
+        updateLoadingLabel(mySeq, (guess ? guess + ' ' : '') + '금액이 안 맞아 한 번 더 읽는 중…');
+        return callGeminiOne(key, ACCURACY_RETRY_MODEL, atts, names).then(function (text2) {
+          if (state.sheetSeq !== mySeq) return null;
+          var p2 = null;
+          try { p2 = parseAiText(text2, names); } catch (e) { p2 = null; }
+          return pickMoreAccurateAi(parsed, firstDiff, p2);
+        }).catch(function () { return parsed; });
+      });
+    }).then(function (parsed) {
+      if (!parsed || state.sheetSeq !== mySeq) return;
       var acc = C.matchAccount(state.accounts, parsed.issuer);
       showSheet({
         kind: 'ai', phase: 'result', filenames: names,

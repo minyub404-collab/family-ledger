@@ -1,8 +1,8 @@
-# 우리집 가계부 v5 (family-ledger)
+# 우리집 가계부 v6 (family-ledger)
 
 부부 2인 전용 **월말 결산 가계부 PWA**입니다. 단일 정적 사이트(HTML/CSS/JS)라 GitHub Pages에 그대로 올릴 수 있고, 아이폰 Safari에서 **공유 → 홈 화면에 추가**로 앱처럼 열 수 있습니다.
 
-**v5 한 줄 요약: 파일만 딱 올리면 알아서 척척척 — 홈 · 내역 · 설정 3개 탭, 토스 스타일 초단순 화면. (v5: Gemini 모델 404 수정 — 새 기본 모델 `gemini-3.5-flash-lite` + 자동 폴백 + 예전 기본값 자동 마이그레이션)**
+**v6 한 줄 요약: 파일만 딱 올리면 알아서 척척척 — 홈 · 내역 · 설정 3개 탭, 토스 스타일 초단순 화면. (v6: 할부·전월 거래 누락 수정 — 모든 페이지를 날짜와 상관없이 1줄도 빠짐없이 추출하는 프롬프트 강화 + 합계 차이≠0이면 `gemini-3.8-flash`로 자동 1회 재시도 후 더 정확한 결과 채택 / v5: 기본 모델 `gemini-3.5-flash-lite` + 404 자동 폴백)**
 
 - **월말 결산 공식**: `전체 총액 − 특별지출 제외 − 현서중기 사업비 = 순 생활비`
 - **홈(결산) 화면**: 월 선택 → 큰 숫자 **순 생활비** + `총 X − 제외 Y` 한 줄 → 메인 버튼 **`+ 명세서 올리기`** 하나 → 카드별 슬림 1줄 카드(`현대카드 · 414,200원 · ✓` / 차이 있으면 `차이 +540원` 빨간 배지) → (목표 설정 시에만) 하나은행 실적 얇은 게이지 → `MY 확인` / `배우자 확인` 버튼
@@ -15,7 +15,7 @@
 - **설정 탭 카드 3개**: ① Gemini API 키(`✓ 연결됨 (자동 인식 중)` 배지, 키 변경/삭제, 모델·보안·발급 안내는 접기) ② 계좌·카드 & 하나은행 실적(접기) ③ 공유·백업(Firebase 상태 한 줄, JSON 백업/복원, CSV, 샘플, 초기화, CSV 붙여넣기는 접기)
 - **기존 데이터 그대로 호환**: localStorage 키(`family_ledger_*_v2`)와 Firestore 경로·스키마(`entries`·`statements`·`confirms`·`meta/settings`) 동일. 이미 저장한 Gemini 키(`family_ledger_gemini_key_v2` / `geminiApiKey`)를 그대로 읽습니다
 - **모드**: `config.js`의 `firebaseConfig`가 비어 있으면 `로컬 저장 모드`(localStorage), 채우면 `실시간 부부 공유 모드`(Firestore)
-- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v5`)
+- 다크 모드 · 390px 모바일 최적화(노치 safe-area 대응) · 오프라인 캐시(`sw.js`, `family-ledger-v6`)
 
 ## 파일 구성
 
@@ -25,7 +25,7 @@
 | `config.js` | 공개 설정 (Firebase 설정, 가족 코드 해시, 앱 이름). **비밀번호 원문·API 키·개인정보 금지** |
 | `core.js` | DOM 없는 순수 로직 (합계 대조 검증, 중복·취소·이체 감지, 결산 계산, CSV 파서, Gemini JSON 정규화, v4 자동 판별 `guessIssuer`·`guessMonth`·`matchAccount`·`normalizeAiV4`, 백업, 가상 샘플 데이터) |
 | `app.js` | 3개 탭(홈·내역·설정) 렌더링, 잠금, 로컬/Firestore 저장소, 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기 |
-| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v5'`) |
+| `sw.js` | 오프라인 캐시 Service Worker (`CACHE_NAME = 'family-ledger-v6'`) |
 | `manifest.json` | PWA 매니페스트 |
 | `icon-180.png` / `icon-192.png` / `icon-512.png` | 홈 화면 아이콘 |
 | `FIRESTORE_RULES.txt` | Firestore 보안 규칙 v2 + 적용 방법 |
@@ -52,6 +52,7 @@ python3 -m http.server 8000
    - 키는 **그 기기의 브라우저 `localStorage`에만** 저장됩니다. 코드·GitHub·JSON 백업 파일에는 절대 들어가지 않아요.
    - 모델 기본값은 `gemini-3.5-flash-lite` (2026-12-01 `gemini-2.5-flash` 사용 중단에 따른 무료 대체 모델. 설정의 `모델 · 보안 · 무료 키 발급` 접기 안에서 `gemini-3.8-flash`·`gemini-3.6-flash` 등으로 수정 가능)
    - 예전 기본값 `gemini-2.5-flash`가 저장돼 있으면 앱을 열 때 자동으로 `gemini-3.5-flash-lite`로 교체하고, 선택한 모델이 404(deprecated)를 내면 `gemini-3.5-flash-lite → gemini-3.8-flash → gemini-3.6-flash` 순서로 자동 재시도합니다
+   - **v6 추출 정확도**: 프롬프트가 모든 페이지의 거래 줄을 날짜와 상관없이(전월 말일 결제·할부 회차 `2/6`·`2/3`·`9/24` 등) 빠짐없이 읽고, 할부는 원금 총액이 아니라 이번 달 청구액만 쓰며, `statementTotal` 합계를 스스로 검증하게 합니다. 그래도 `gemini-3.5-flash-lite` 결과의 합계 차이가 0원이 아니면 `gemini-3.8-flash`로 1회 더 읽어 차이(`|diff|`)가 더 작은(또는 0원인) 결과를 자동으로 채택합니다
 4. **홈 → `+ 명세서 올리기`** → 사진·PDF 선택만 하면 끝 (여러 장·여러 페이지 PDF 가능, 파일 1개 10MB · 합계 14MB까지)
    - 브라우저에서 `generativelanguage.googleapis.com/v1beta/models/{model}:generateContent`로 직접 호출해
      `{ issuer, statementMonth, statementTotal, transactions: [{ date, merchant, amount, isCancel, isTransfer, category, note }] }` JSON을 받아옵니다.
