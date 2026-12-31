@@ -13,9 +13,9 @@
 <meta name="description" content="부부 2인 전용 가계부 — 명세서만 올리면 알아서 결산">
 <title>MYS가계부</title>
 <link rel="manifest" href="manifest.json">
-<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=13">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=13">
-<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=13">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=14">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=14">
+<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=14">
 <style>
   :root{
     color-scheme:dark;
@@ -98,8 +98,9 @@
   .brand{display:flex;align-items:center;gap:8px;min-width:0;}
   .brand-logo{width:28px;height:28px;border-radius:9px;flex:0 0 auto;display:grid;place-items:center;background:#fff;border:none;}
   .brand-title{font-size:16px;font-weight:800;letter-spacing:-.02em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;}
-  .lock-btn{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:15px;color:var(--muted);background:var(--card);border:1px solid var(--line);flex:0 0 auto;}
-  .lock-btn:active{background:var(--card-2);}
+  /* v14: 상단 원형 잠금 버튼은 .lock-top 전용 클래스 — 잠금 화면 입장 버튼(.lock-btn)과 분리해 타원으로 찌그러지던 CSS 충돌 수정 */
+  .lock-top{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-size:15px;color:var(--muted);background:var(--card);border:1px solid var(--line);flex:0 0 auto;}
+  .lock-top:active{background:var(--card-2);}
 
   /* ---------- 월 선택 ---------- */
   .monthbar{display:flex;align-items:center;justify-content:center;gap:4px;margin-top:2px;user-select:none;-webkit-user-select:none;}
@@ -403,6 +404,7 @@
   .srow-top .cls{height:25px;padding:0 8px;font-size:10.5px;display:inline-flex;align-items:center;flex:0 0 auto;}
   .acct-foot{padding-top:4px;display:flex;flex-direction:column;gap:4px;}
   .acct-foot .link-btn{display:block;width:100%;text-align:center;padding:8px 6px;}
+  .acct-foot .link-btn.link-danger{color:var(--red-2);}
   .acct-foot .btn{height:44px;}
 
   /* ---------- 하단 탭 바 (3개) ---------- */
@@ -438,7 +440,7 @@
   .lock-field input:focus{border-color:var(--blue);}
   .lock-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);width:40px;height:40px;border-radius:50%;font-size:16px;display:grid;place-items:center;opacity:.75;}
   .lock-msg{margin:8px 0 0;min-height:18px;font-size:12.5px;font-weight:600;color:var(--red-2);line-height:1.45;}
-  .lock-btn{margin-top:12px;height:52px;font-size:16px;}
+  .lock-btn{margin-top:12px;height:52px;border-radius:14px;font-size:16px;}
   .lock-foot{margin:16px 0 0;font-size:11.5px;color:var(--muted-2);line-height:1.6;}
 
   /* ---------- 다이얼로그 / 토스트 ---------- */
@@ -525,7 +527,7 @@
       </span>
       <h1 class="brand-title" id="appTitle">MYS가계부</h1>
     </div>
-    <button type="button" class="lock-btn" id="btnLockTop" data-action="lock-now" aria-label="잠그기">🔒</button>
+    <button type="button" class="lock-top" id="btnLockTop" data-action="lock-now" aria-label="잠그기">🔒</button>
   </header>
 
   <main id="tabArea"></main>
@@ -549,8 +551,8 @@
 <div id="dialogRoot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="./config.js?v=13"></script>
-<script src="./core.js?v=13"></script>
-<script src="./app.js?v=13"></script>
+<script src="./config.js?v=14"></script>
+<script src="./core.js?v=14"></script>
+<script src="./app.js?v=14"></script>
 </body>
 </html>

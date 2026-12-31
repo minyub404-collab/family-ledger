@@ -1,4 +1,5 @@
-/* MYS가계부 v13 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v14 — 파일만 올리면 알아서 척척척
+ * v14: 카드·계좌 바텀시트 하단 '이번 달 내역 삭제' 원탭 버튼(확인 다이얼로그 → 해당 계좌·귀속 월 거래·기준 명세 삭제) · 잠금 화면 입장 버튼 타원 CSS 충돌 수정 · 캐시 family-ledger-v14
  * v13: 앱 이름 MYS가계부 · 흰 바탕 하트 앱 아이콘(icon-180/192/512.png, favicon.svg) · 헤더·잠금 화면 하트 로고 · 캐시 family-ledger-v13
  * 홈(결산) · 내역 · 설정 3개 탭 / 명세서 업로드 → Gemini 자동 인식 → 결과 시트 → 결산 담기
  * v12: 카드·은행 실제 공식 로고 타일(logos/*.svg, 로컬 번들·오프라인)로 교체(brandLogoHtml → <img>) +
@@ -24,7 +25,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '13.0.0';
+  var APP_VERSION = '14.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -362,6 +363,14 @@
         txs = txs.filter(function (t) { return t.id !== id; });
         persist(); emit();
       },
+      // v14: 한 계좌의 한 귀속 월(거래 전부 + 기준 명세 키)을 한 번에 삭제 — 다른 달·다른 계좌는 그대로
+      deleteAccountMonth: function (accountId, month) {
+        if (!accountId || !C.isValidMonthKey(month)) return;
+        txs = txs.filter(function (t) { return !(t.accountId === accountId && C.txMonth(t) === month); });
+        var k = C.stmtKey(month, accountId);
+        if (statements[k]) delete statements[k];
+        persist(); emit();
+      },
       setAccounts: function (list) {
         accounts = C.sanitizeAccounts(list);
         if (!accounts.length) accounts = C.sanitizeAccounts(C.DEFAULT_ACCOUNTS);
@@ -563,6 +572,20 @@
         return fs.setDoc(txDoc(id), firestoreTx(merged), { merge: true }).catch(firebaseWriteError);
       },
       removeTx: function (id) { return fs.deleteDoc(txDoc(id)).catch(firebaseWriteError); },
+      // v14: 한 계좌의 한 귀속 월(거래 전부 + 기준 명세 키)을 한 번에 삭제 — 다른 달·다른 계좌는 그대로
+      deleteAccountMonth: function (accountId, month) {
+        if (!accountId || !C.isValidMonthKey(month)) return Promise.resolve();
+        var key = C.stmtKey(month, accountId);
+        var delIds = [];
+        txs.forEach(function (t) { if (t.accountId === accountId && C.txMonth(t) === month) delIds.push(t.id); });
+        var ops = delIds.map(function (id) { return { t: 'del', ref: txDoc(id) }; });
+        if (statements[key]) ops.push({ t: 'del', ref: stDoc(key) });
+        // 홈 화면에 즉시 반영(서버 스냅샷이 뒤따라 맞춰 줌)
+        txs = txs.filter(function (t) { return !(t.accountId === accountId && C.txMonth(t) === month); });
+        if (statements[key]) delete statements[key];
+        emit();
+        return runOps(ops).catch(firebaseWriteError);
+      },
       setAccounts: function (list) {
         var accs = C.sanitizeAccounts(list);
         if (!accs.length) accs = C.sanitizeAccounts(C.DEFAULT_ACCOUNTS);
@@ -705,7 +728,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '13';
+  var LOGO_VER = '14';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -868,6 +891,7 @@
     var subParts = ['총 ' + a.count + '건', '순 생활비 ' + C.fmtWon(a.living)];
     if (a.excluded) subParts.push('제외 ' + C.fmtWon(a.excluded));
     var transferCount = rows.filter(function (t) { return !t.isCancel && (t.isTransfer || t.cls === 'transfer'); }).length;
+    var hasSt = !!state.statements[C.stmtKey(mk, sh.accountId)];
 
     var body;
     if (!rows.length) {
@@ -905,6 +929,7 @@
       '<div class="sheet-scroll" id="sheetScroll">' + body + '</div>' +
       '<div class="sheet-foot acct-foot">' +
         '<button type="button" class="link-btn" data-action="acct-open-ledger">내역 탭에서 자세히 보기 ›</button>' +
+        ((rows.length || hasSt) ? '<button type="button" class="link-btn link-danger" data-action="acct-delete-month">이번 달 내역 삭제</button>' : '') +
         '<button type="button" class="btn soft block" data-action="acct-close">닫기</button>' +
       '</div>' +
       '</div>';
@@ -2013,6 +2038,41 @@
         openAcctSheet(el.getAttribute('data-id'));
         break;
       case 'acct-close': closeSheet(); break;
+      case 'acct-delete-month': {
+        // v14: 카드·계좌 시트에서 이번 달(귀속 월) 내역 + 기준 명세를 원탭 삭제
+        var shD = state.sheet;
+        if (!shD || shD.kind !== 'acct') break;
+        var mkD = shD.month || monthKeyNow();
+        var accD = C.findAccount(state.accounts, shD.accountId);
+        if (!accD) break;
+        var nD = C.monthTransactions(state.txs, mkD).filter(function (t) { return t.accountId === shD.accountId; }).length;
+        var hasStD = !!state.statements[C.stmtKey(mkD, shD.accountId)];
+        if (!nD && !hasStD) { showToast('이번 달 내역이 없어요'); break; }
+        var yD = parseInt(mkD.slice(0, 4), 10);
+        var mD = parseInt(mkD.slice(5, 7), 10);
+        var delParts = [];
+        if (nD > 0) delParts.push('거래 ' + nD + '건');
+        if (hasStD) delParts.push('기준 명세');
+        var delCtx = { accountId: shD.accountId, name: accD.name, month: mkD, m: mD, n: nD };
+        // 조사: '명세' 뒤에는 '를', '거래 N건' 뒤에는 '을'
+        var delJosan = hasStD ? '를' : '을';
+        openDialog({
+          title: accD.name + ' · ' + mD + '월 내역 삭제',
+          message: '"' + accD.name + '"의 ' + yD + '년 ' + mD + '월 ' + delParts.join('·') + delJosan + ' 삭제할까요? 다른 달 내역과 계좌 이름은 유지돼요.',
+          buttons: [
+            { label: '취소', style: 'ghost' },
+            { label: '삭제', style: 'danger', onClick: function () {
+                state.sheetSeq++; state.sheet = null; renderSheet();
+                store.deleteAccountMonth(delCtx.accountId, delCtx.month);
+                renderAll();
+                showToast(delCtx.n > 0
+                  ? delCtx.name + ' ' + delCtx.m + '월 내역 ' + delCtx.n + '건을 삭제했어요'
+                  : delCtx.name + ' ' + delCtx.m + '월 기준 명세를 삭제했어요');
+              } }
+          ]
+        });
+        break;
+      }
       case 'acct-rename-open': {
         var shR = state.sheet;
         if (!shR || shR.kind !== 'acct') break;
