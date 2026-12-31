@@ -1,4 +1,5 @@
-/* MYS가계부 v19 — 파일만 올리면 알아서 척척척
+/* MYS가계부 v20 — 파일만 올리면 알아서 척척척
+ * v20: 홈 3칸(순 생활비/고정비/사업지출비) 바로 아래 미니 3칸 '적금·배달·유류비' 추가(총지출에 다시 더하지 않는 교차 요약) · 카테고리 '💰 적금' 신설(적금·청약·연금저축·IRP·ISA, 새로 읽은 줄은 고정비로 기본 제안) · 거래 수정 시트에 카테고리 선택(적금 고르면 생활→고정비) · 캐시 family-ledger-v20
  * v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 — 홈 큰 숫자를 '총지출'로 바꾸고 바로 아래 3칸(순 생활비/고정비/사업지출비) + 카드대금·이체·제외 별도 한 줄 · 거래 분류에 '고정비(fixed)' 추가(생활 → 고정 → 사업 → 제외 1탭 순환, 수정 시트 5칩) · 새로 읽은 줄에만 보험·통신·렌탈·구독·적금·청약·대출이자 키워드로 고정비 기본 제안(저장된 분류는 건드리지 않음) · 캐시 family-ledger-v19
  * v18: Firebase 실시간 부부 동기화 연결(family-ledger-a3fa5) — config.js에 firebaseConfig 반영(가족 비밀번호는 첫 화면에서 정하고 SHA-256 앞 20자리가 가정 ID) · 설정 → 공유·백업에 '실시간 동기화' 상태·가정 ID 복사·Firestore 안내 표시 · 규칙 게시 전 permission-denied·연결 지연은 깔끔한 안내로 표시 · 캐시 family-ledger-v18
  * v17: 카드·계좌 시트 거래 줄 역할 분리 — 왼쪽 본체(날짜·상호·금액) 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지(생활/제외/사업/이체) 탭 → 분류 순환(cycleCls) · 저장·삭제 후 원래 카드·계좌 시트로 복귀 · 캐시 family-ledger-v17
@@ -30,7 +31,7 @@
   var FB_CONFIG = C.normalizeFirebaseConfig(CFG.firebaseConfig);
   var IS_FIREBASE = !!FB_CONFIG;
   var APP_TITLE = (typeof CFG.appTitle === 'string' && CFG.appTitle.trim()) ? CFG.appTitle.trim().slice(0, 30) : 'MYS가계부';
-  var APP_VERSION = '19.0.0';
+  var APP_VERSION = '20.0.0';
   var FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/10.12.2/';
   var dynamicImport = new Function('url', 'return import(url);');
   // 2026-12-01 Google AI Studio 변경: gemini-2.5-flash는 기존 사용자 전용(deprecated)이라
@@ -626,7 +627,8 @@
         txs.forEach(function (t) { if (t.id === id) base = t; });
         var merged = C.sanitizeTx(Object.assign({}, base || {}, patch, { updatedAt: Number(patch.updatedAt) || Date.now() }));
         if (!merged) return Promise.resolve();
-        return fs.setDoc(txDoc(id), firestoreTx(merged), { merge: true }).catch(firebaseWriteError);
+        // v20: 카테고리를 '자동'으로 되돌리면 category 필드를 아예 빼야 해서(규칙상 빈 문자열 불가) merge 대신 문서 전체를 교체합니다.
+        return fs.setDoc(txDoc(id), firestoreTx(merged)).catch(firebaseWriteError);
       },
       removeTx: function (id) { return fs.deleteDoc(txDoc(id)).catch(firebaseWriteError); },
       // v14: 한 계좌의 한 귀속 월(거래 전부 + 기준 명세 키)을 한 번에 삭제 — 다른 달·다른 계좌는 그대로
@@ -786,7 +788,7 @@
   }
   // ═══════════════ v12: 카드·은행 실제 공식 로고 타일 (logos/*.svg 로컬 번들 · 외부 핫링크 없음) ═══════════════
   // id가 있으면 ./logos/{id}.svg (48x48 라운드 타일) 이미지로, 이미지 로드 실패 시에만 글자 폴백으로 표시
-  var LOGO_VER = '19';
+  var LOGO_VER = '20';
   var BRAND_LOGOS = [
     { re: /케이뱅크|k뱅크|kbank/i, id: 'kbank', bg: '#0114A7', fg: '#FFFFFF', text: 'K', border: '' },
     { re: /국민|\bkb\b/i, id: 'kb', bg: '#FFCC00', fg: '#1B1917', text: 'KB', border: '' },
@@ -843,6 +845,12 @@
       '<span class="hero-part-label"><i class="dot" aria-hidden="true"></i>' + label + '</span>' +
       '<span class="hero-part-amt">' + C.fmtNum(amount) + '<em>원</em></span></div>';
   }
+  // v20: 그 아래 미니 3칸 — 적금 / 배달 / 유류비 (총지출에 더하지 않는 교차 요약)
+  function heroSpotHtml(kind, icon, label, amount, count) {
+    return '<div class="hero-spot-card s-' + kind + '" aria-label="' + esc(label + ' ' + C.fmtWon(amount) + (count ? ' ' + count + '건' : '')) + '">' +
+      '<span class="hero-spot-label"><span class="hero-spot-ico" aria-hidden="true">' + icon + '</span>' + label + '</span>' +
+      '<span class="hero-spot-amt">' + C.fmtNum(amount) + '<em>원</em></span></div>';
+  }
   function homeHtml() {
     var mk = monthKeyNow();
     var s = C.buildSettlement(state.accounts, state.txs, state.statements, mk);
@@ -857,6 +865,11 @@
         heroPartHtml('living', '순 생활비', s.livingTotal) +
         heroPartHtml('fixed', '고정비', s.fixedTotal) +
         heroPartHtml('business', '사업지출비', s.businessTotal) +
+      '</div>' +
+      '<div class="hero-spot" id="homeSpot" role="group" aria-label="적금·배달·유류비 이번 달 요약">' +
+        heroSpotHtml('savings', '💰', '적금', s.savingsTotal, s.savingsCount) +
+        heroSpotHtml('delivery', '🛵', '배달', s.deliveryTotal, s.deliveryCount) +
+        heroSpotHtml('fuel', '⛽', '유류비', s.fuelTotal, s.fuelCount) +
       '</div>' +
       (s.excludedTotal > 0 ? '<div class="hero-sub" id="homeExcluded">카드대금·이체·제외 ' + C.fmtWon(s.excludedTotal) + ' 별도</div>' : '') +
       '</section>';
@@ -2009,6 +2022,7 @@
       var t = C.sanitizeTx({
         id: C.genId('t'), date: r.date, billingMonth: sh.month, accountId: acc.id, merchant: r.merchant, amount: r.amount,
         cls: r.cls, isCancel: !!r.isCancel, isTransfer: !!r.isTransfer, who: 'my', note: r.note || '',
+        category: r.category || '',
         createdAt: now + i, updatedAt: now + i
       });
       if (t) txs.push(t);
@@ -2135,7 +2149,7 @@
       : null;
     showSheet({
       kind: 'tx', id: t.id, back: back,
-      draft: { date: t.date, merchant: t.merchant, amount: t.amount, cls: t.cls, accountId: t.accountId, who: t.who, note: t.note || '' }
+      draft: { date: t.date, merchant: t.merchant, amount: t.amount, cls: t.cls, accountId: t.accountId, who: t.who, note: t.note || '', category: C.normalizeCategory(t.category) || '' }
     });
   }
   // v17: 거래 수정 시트를 닫을 때 원래 카드·계좌 시트가 있으면 그쪽으로 복귀
@@ -2160,11 +2174,21 @@
     var whoOpts = C.WHO_LIST.map(function (w) {
       return '<option value="' + esc(w.id) + '"' + (w.id === d.who ? ' selected' : '') + '>' + esc(w.label) + '</option>';
     }).join('');
+    // v20: 카테고리 선택 — 수동 지정(없으면 자동 분류). '적금'을 고르면 생활이던 줄은 분류도 고정비로 바꿉니다.
+    var draftCat = C.normalizeCategory(d.category) || '';
+    var autoCatId = C.inferCategory(d.merchant, d.note || '');
+    var autoMeta = C.CATEGORY_MAP[autoCatId] || C.CATEGORY_MAP.etc;
+    var catOpts = '<option value=""' + (!draftCat ? ' selected' : '') + '>자동 분류 (' + esc(autoMeta.icon + ' ' + autoMeta.name) + ')</option>' +
+      C.CATEGORIES.map(function (c) {
+        return '<option value="' + esc(c.id) + '"' + (draftCat === c.id ? ' selected' : '') + '>' + esc(c.icon + ' ' + c.name) + '</option>';
+      }).join('');
     return '<div class="sheet" role="dialog" aria-modal="true" aria-label="거래 수정">' +
       '<div class="sheet-grab"></div>' +
       '<div class="sheet-scroll"><div class="tx-edit">' +
         '<div class="sheet-head"><h3>거래 수정</h3><button type="button" class="sheet-x" data-action="tx-close" aria-label="닫기">✕</button></div>' +
         '<div class="efield"><label>분류 — 눌러서 바꾸기</label><div class="chips">' + chips + '</div></div>' +
+        '<div class="efield"><label for="txCategory">카테고리</label><select id="txCategory" class="input">' + catOpts + '</select>' +
+          '<div class="efield-hint">고르지 않으면 상호·메모로 자동 분류돼요. ‘적금’을 고르면 분류도 고정비로 바뀌어요.</div></div>' +
         '<div class="efield"><label for="txMerchant">상호</label><input id="txMerchant" class="input" type="text" value="' + esc(d.merchant) + '" maxlength="60"></div>' +
         '<div class="efield e2">' +
           '<div><label for="txAmount">금액</label><input id="txAmount" class="input" type="text" inputmode="numeric" value="' + esc(C.fmtNum(d.amount)) + '"></div>' +
@@ -2201,10 +2225,14 @@
     var accId = (accEl && C.findAccount(state.accounts, accEl.value)) ? accEl.value : sh.draft.accountId;
     var who = (whoEl && C.WHO_MAP[whoEl.value]) ? whoEl.value : 'my';
     var note = noteEl ? String(noteEl.value || '').trim().slice(0, 80) : '';
+    var catEl = document.getElementById('txCategory');
+    var category = catEl ? (C.normalizeCategory(catEl.value) || '') : (C.normalizeCategory(sh.draft.category) || '');
     // v15: 편집 시트에서 이체 줄을 생활로 바꾸면 isTransfer 플래그도 함께 해제(그 반대도 동일)
+    var cls = sh.draft.cls;
+    if (category === 'savings' && cls === 'living') cls = 'fixed';
     var patch = {
-      date: date, merchant: merchant, amount: amount, cls: sh.draft.cls, isTransfer: sh.draft.cls === 'transfer',
-      accountId: accId, who: who, note: note, updatedAt: Date.now()
+      date: date, merchant: merchant, amount: amount, cls: cls, isTransfer: cls === 'transfer',
+      accountId: accId, who: who, note: note, category: category, updatedAt: Date.now()
     };
     var id = sh.id;
     var back = sh.back || null;
@@ -2538,6 +2566,18 @@
     if (!t) return;
     if (t.id === 'fileInput') { onUploadFiles(ev); return; }
     if (t.id === 'restoreFile') { onRestoreFile(ev); return; }
+    // v20: 거래 수정 시트 카테고리 선택 — 적금을 고르면 생활이던 줄은 분류도 고정비로
+    if (t.id === 'txCategory') {
+      var shC = state.sheet;
+      if (!shC || shC.kind !== 'tx') return;
+      var cv = C.normalizeCategory(t.value) || '';
+      shC.draft.category = cv;
+      if (cv === 'savings' && shC.draft.cls === 'living') {
+        shC.draft.cls = 'fixed';
+        $$('#sheetRoot .chip').forEach(function (b) { b.classList.toggle('on', b.getAttribute('data-cls') === 'fixed'); });
+      }
+      return;
+    }
     if (t.getAttribute && t.getAttribute('data-acct-name')) {
       var id = t.getAttribute('data-acct-name');
       var name = String(t.value || '').replace(/\s+/g, ' ').trim().slice(0, 24);

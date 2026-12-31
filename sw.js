@@ -1,6 +1,7 @@
-/* MYS가계부 v19 — 오프라인 캐시 Service Worker
+/* MYS가계부 v20 — 오프라인 캐시 Service Worker
  * 전략: 같은 origin GET 요청은 network-first(온라인이면 항상 최신 응답 + 캐시 갱신),
  *       네트워크 실패 시 캐시 폴백. 내비게이션 실패 시 ./index.html 폴백.
+ * v20: 홈 3칸 아래 미니 3칸 '적금·배달·유류비'(총지출에 더하지 않는 교차 요약) · '💰 적금' 카테고리(적금·청약·연금저축·IRP·ISA, 새로 읽은 줄 고정비 기본 제안) · 거래 수정 시트 카테고리 선택 · 전 파일 ?v=20
  * v19: 총지출 = 순 생활비 + 고정비 + 사업지출비 · 홈 히어로 3칸 분해 · 거래 분류에 '고정비(fixed)' 추가(생활 → 고정 → 사업 → 제외) · 전 파일 ?v=19
  * v18: Firebase 실시간 부부 동기화 연결(family-ledger-a3fa5) — config.js firebaseConfig 반영 · 설정 → 공유·백업에 '실시간 동기화' 상태·가정 ID 복사·Firestore 안내 · 전 파일 ?v=18
  * v17: 카드·계좌 시트 거래 줄 본체 탭 → 거래 수정 시트(openTxSheet) · 오른쪽 분류 배지 탭 → 분류 순환(cycleCls) · 저장·삭제 후 원래 시트 복귀 · 전 파일 ?v=17
@@ -15,29 +16,29 @@
  *     구버전 index.html + 신버전 app.js 엇박자를 없앤다.
  * Firebase / Gemini API 요청은 다른 origin이라 이 파일이 건드리지 않습니다.
  */
-const CACHE_NAME = 'family-ledger-v19';
+const CACHE_NAME = 'family-ledger-v20';
 const PRECACHE_URLS = [
   './',
   './index.html',
-  './config.js?v=19',
-  './core.js?v=19',
-  './app.js?v=19',
-  './manifest.json?v=19',
-  './icon-180.png?v=19',
-  './icon-192.png?v=19',
-  './icon-512.png?v=19',
-  './favicon.svg?v=19',
-  './logos/kb.svg?v=19',
-  './logos/hana.svg?v=19',
-  './logos/hyundaicard.svg?v=19',
-  './logos/kbank.svg?v=19',
-  './logos/samsungcard.svg?v=19',
-  './logos/shinhan.svg?v=19',
-  './logos/woori.svg?v=19',
-  './logos/kakaobank.svg?v=19',
-  './logos/toss.svg?v=19',
-  './logos/nh.svg?v=19',
-  './logos/lotte.svg?v=19'
+  './config.js?v=20',
+  './core.js?v=20',
+  './app.js?v=20',
+  './manifest.json?v=20',
+  './icon-180.png?v=20',
+  './icon-192.png?v=20',
+  './icon-512.png?v=20',
+  './favicon.svg?v=20',
+  './logos/kb.svg?v=20',
+  './logos/hana.svg?v=20',
+  './logos/hyundaicard.svg?v=20',
+  './logos/kbank.svg?v=20',
+  './logos/samsungcard.svg?v=20',
+  './logos/shinhan.svg?v=20',
+  './logos/woori.svg?v=20',
+  './logos/kakaobank.svg?v=20',
+  './logos/toss.svg?v=20',
+  './logos/nh.svg?v=20',
+  './logos/lotte.svg?v=20'
 ];
 
 self.addEventListener('install', (event) => {

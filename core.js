@@ -1,10 +1,12 @@
-/* MYS가계부 v19 — 공용 순수 로직 (DOM 없음)
+/* MYS가계부 v20 — 공용 순수 로직 (DOM 없음)
  * index.html에서 config.js 다음, app.js 앞에 로드됩니다.
  * 브라우저(window.FL_CORE)와 단위 테스트(Python/브라우저)에서 그대로 씁니다.
  *
- * 핵심 규칙 (v19)
+ * 핵심 규칙 (v20)
  *  - 총지출 = 순 생활비(living) + 고정비(fixed) + 사업지출비(business)
  *      · 제외(special) · 이체·카드대금·취소(transfer)는 총지출에서 빠짐
+ *  - 홈 미니 3칸(적금 savingsTotal · 배달 deliveryTotal · 유류비 fuelTotal)은
+ *      이번 달 제외·이체·취소 줄을 뺀 카테고리 합계 — 총지출에 다시 더하지 않는 교차 요약
  *  - 합계 대조 검증: 기준 총액(statementTotal) vs 추출된 활성 항목 합계
  *      · 활성 합계 = Σ(생활/고정비/특별제외/사업 금액) − Σ(취소·환불 금액)
  *      · 이체(내 계좌 간 · 카드대금) 줄은 합계에서 제외
@@ -518,6 +520,8 @@
     });
     var totalOutflow = livingTotal + fixedTotal + businessTotal;
     var excludedTotal = specialTotal + transferTotal;
+    // v20: 홈 미니 3칸(적금·배달·유류비) — 총지출과 별개인 교차 요약이라 totalOutflow에 다시 더하지 않습니다.
+    var spot = buildSpotlight(txs, month);
     return {
       month: month, perAccount: perAccount, count: list.length,
       total: total,
@@ -526,8 +530,32 @@
       specialTotal: specialTotal, transferTotal: transferTotal,
       excluded: specialTotal, excludedTotal: excludedTotal,
       totalOutflow: totalOutflow, totalExpense: totalOutflow,
+      savingsTotal: spot.savingsTotal, deliveryTotal: spot.deliveryTotal, fuelTotal: spot.fuelTotal,
+      savingsCount: spot.savingsCount, deliveryCount: spot.deliveryCount, fuelCount: spot.fuelCount,
       okCount: okCount, diffCount: diffCount, noneCount: noneCount
     };
+  }
+
+  // v20: 홈 미니 3칸 요약 — 적금(savings) · 배달(delivery) · 유류비(fuel)
+  //   · 이번 달(귀속 월) 거래 중 제외(special) · 이체(transfer) · 취소(isCancel) 줄은 뺀 금액 합계
+  //   · 카테고리는 categoryOfTx — 수동 category 우선, 없으면 상호·메모 키워드로 추정
+  //   · 총지출(living+fixed+business)과 겹쳐 보이는 교차 지표일 뿐, 총지출에 더하지 않습니다.
+  function buildSpotlight(txs, month) {
+    var out = { savingsTotal: 0, deliveryTotal: 0, fuelTotal: 0, savingsCount: 0, deliveryCount: 0, fuelCount: 0 };
+    if (!isValidMonthKey(month)) return out;
+    (txs || []).forEach(function (t) {
+      if (!t || txMonth(t) !== month) return;
+      if (t.isCancel) return;
+      if (t.isTransfer || t.cls === 'transfer') return;
+      if (t.cls === 'special') return;
+      var cat = categoryOfTx(t);
+      var amt = Math.abs(Math.round(Number(t.amount) || 0));
+      if (!amt) return;
+      if (cat === 'savings') { out.savingsTotal += amt; out.savingsCount++; }
+      else if (cat === 'delivery') { out.deliveryTotal += amt; out.deliveryCount++; }
+      else if (cat === 'fuel') { out.fuelTotal += amt; out.fuelCount++; }
+    });
+    return out;
   }
 
   // 하나은행 실적 게이지
@@ -749,7 +777,7 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
-      else if (/고정|fixed/i.test(cat)) cls = 'fixed';
+      else if (/고정|적금|저축|fixed|savings/i.test(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
@@ -975,12 +1003,16 @@
       var cat = String(item.category || item.cls || '').trim();
       var cls = 'living';
       if (isCancel || isTransfer) cls = 'transfer';
-      else if (/고정|fixed/i.test(cat)) cls = 'fixed';
+      else if (/고정|적금|저축|fixed|savings/i.test(cat)) cls = 'fixed';
       else if (/사업|현서|business/i.test(cat)) cls = 'business';
       else if (/특별|제외|special/i.test(cat)) cls = 'special';
       else if (/이체|취소|transfer/i.test(cat)) cls = 'transfer';
       else if (isFixedSuggested(merchant, note)) cls = 'fixed';
-      rows.push({ date: dateStr, merchant: merchant, amount: amt, cls: cls, isCancel: isCancel, isTransfer: isTransfer, note: note });
+      var aiCat = normalizeCategory(cat);
+      var row = { date: dateStr, merchant: merchant, amount: amt, cls: cls, isCancel: isCancel, isTransfer: isTransfer, note: note };
+      // v20: AI가 아는 카테고리 이름(예: '적금')을 돌려주면 수동 category로 보존 — 홈 '적금' 칸·카테고리 묶음에 반영
+      if (aiCat && !isCancel && !isTransfer) row.category = aiCat;
+      rows.push(row);
     });
     return { ok: true, issuer: issuer, statementMonth: month, statementTotal: st, rows: rows, skipped: skipped, error: '' };
   }
@@ -1019,7 +1051,12 @@
   //      쇼핑·온라인의 '쿠팡' 키워드보다 '쿠팡이츠'가 먼저 걸리도록 배달음식을 쇼핑 앞에 둡니다.
   // v11: 보험에 db손·롯데손·현대해·삼성화·한화손·kb손, 통신에 skb·lg헬로·스카이라이프 추가.
   // v16: '스마트출금'·'스마트이체' 안의 '마트'가 '마트·식료품'으로 오탐되던 문제 수정(inferCategory에서 '스마트…'를 잠시 빼고 매칭).
+  // v20: '💰 적금' 카테고리 추가 — 적금·청약·연금저축·IRP·ISA를 묶고, 다른 카테고리보다 앞에 둬
+  //      '연금저축보험' 같은 상호도 적금으로 잡히게 합니다(고정비 기본 제안 · 홈 '적금' 칸 집계).
   var CATEGORIES = [
+    { id: 'savings', name: '적금', icon: '💰', color: '#facc15', keywords: [
+      '적금', '청약', '주택청약', '자유적금', '정기적금', '예적금', '연금저축', 'irp', 'isa'
+    ] },
     { id: 'insurance', name: '보험', icon: '🛡️', color: '#60a5fa', keywords: [
       '보험', '손해보험', '생명보험', '화재', '메리츠', 'db손해', 'db손', '롯데손해', '롯데손', '삼성화재', '삼성화',
       '현대해상', '현대해', '한화손', 'kb손해', 'kb손'
@@ -1035,6 +1072,10 @@
       '통신', 'skt', 'skb', 'sk브로드밴드', 'kt', 'lg유플러스', 'lg헬로', '스카이라이프', '알뜰', '렌탈', '쿠쿠', '코웨이', '청호',
       '넷플릭스', '유튜브', '구독', '아이클라우드', '시큐리티', '인터넷', '휴대폰', '멜론', '티빙'
     ] },
+    // 배달음식은 쇼핑·온라인(쿠팡)·마트·카페보다 앞 — '쿠팡이츠_KCP'도, 메모에 '저녁'이 붙은 '배달의민족'도 배달음식으로(v20: 카페 앞으로 이동).
+    { id: 'delivery', name: '배달음식', icon: '🛵', color: '#fb923c', keywords: [
+      '쿠팡이츠', '배달의민족', '배민', '우아한형제들', '요기요', '위대한상상', '땡겨요', '배달특급', '먹깨비'
+    ] },
     { id: 'mart', name: '마트·식료품', icon: '🛒', color: '#fbbf24', keywords: [
       '마트', '식자재', '이마트', '홈플러스', '롯데마트', '코스트코', '하나로', '노브랜드', '편의점',
       '씨유', 'cu', 'gs25', '세븐일레븐', '이마트24', '정육', '청과', '식료품'
@@ -1042,10 +1083,6 @@
     { id: 'cafe', name: '카페·식당', icon: '☕', color: '#f472b6', keywords: [
       '커피', '카페', '메가', '스타벅스', '투썸', '이디야', '컴포즈', '빽다방', '식당', '음식',
       '치킨', '피자', '베이커리', '파리바게뜨', '분식', '점심', '저녁', '외식', '국밥', '버거'
-    ] },
-    // 배달음식은 쇼핑·온라인(쿠팡)보다 앞 — '쿠팡이츠_KCP'도 배달음식으로.
-    { id: 'delivery', name: '배달음식', icon: '🛵', color: '#fb923c', keywords: [
-      '쿠팡이츠', '배달의민족', '배민', '우아한형제들', '요기요', '위대한상상', '땡겨요', '배달특급', '먹깨비'
     ] },
     { id: 'shopping', name: '쇼핑·온라인', icon: '🛍️', color: '#c084fc', keywords: [
       '쿠팡', '네이버', 'ssg', '지마켓', '옥션', '11번가', '무신사', '당근', '다이소', '애플',
@@ -1119,13 +1156,14 @@
   }
 
   // v19: 고정비 기본 제안 — 새로 읽은 줄에만 쓰고, 이미 저장된 분류는 건드리지 않습니다.
-  //  · 카테고리가 보험·통신·렌탈·구독이거나,
+  //  · 카테고리가 적금(v20)·보험·통신·렌탈·구독이거나,
   //  · 상호·메모에 보험·통신·렌탈·구독·적금·청약·대출이자 키워드가 있을 때만 '고정비'(fixed).
   //  · 취소·환불·이체로 판정된 줄에는 쓰지 않습니다.
   var FIXED_KEYWORDS = ['보험', '통신', '렌탈', '구독', '적금', '청약', '대출이자', '이자납부', '이자 납부'];
   function isFixedSuggested(merchant, note) {
     var cat = inferCategory(merchant, note);
-    if (cat === 'insurance' || cat === 'telecom') return true;
+    // v20: 적금 카테고리(적금·청약·연금저축·IRP·ISA)도 고정비로 제안
+    if (cat === 'savings' || cat === 'insurance' || cat === 'telecom') return true;
     var text = [merchant == null ? '' : merchant, note == null ? '' : note].join(' ').toLowerCase();
     for (var i = 0; i < FIXED_KEYWORDS.length; i++) {
       if (text.indexOf(FIXED_KEYWORDS[i]) !== -1) return true;
@@ -1135,7 +1173,7 @@
   // 새로 읽은 줄의 기본 분류 제안: 확실한 고정비면 'fixed', 아니면 'living'.
   function suggestClass(merchant, note, category) {
     var cat = normalizeCategory(category);
-    if (cat === 'insurance' || cat === 'telecom') return 'fixed';
+    if (cat === 'savings' || cat === 'insurance' || cat === 'telecom') return 'fixed';
     if (isFixedSuggested(merchant, note)) return 'fixed';
     return 'living';
   }
@@ -1320,6 +1358,9 @@
       [18, 'samsung', '푸른세탁(가상)', 32000, 'living', 'my', '세탁'],
       [19, 'hyundai', '장비수리(가상)', 250000, 'business', 'my', '현서중기 정비'],
       [19, 'kbank', '별빛구독(가상)', 17000, 'fixed', 'my', '구독'],
+      [12, 'fixed', '푸른적금(가상)', 500000, 'fixed', 'my', '정기 적금'],
+      [13, 'hyundai', '배달의민족(가상)', 24000, 'living', 'my', '저녁 배달'],
+      [21, 'kbank', '쿠팡이츠(가상)', 18500, 'living', 'my', '점심 배달'],
       [20, 'kbank', '대박가전(가상)', 420000, 'special', 'my', '세탁기'],
       [20, 'hana', '새봄카페(가상)', 5300, 'living', 'my', '커피'],
       [21, 'kb', '별빛문구(가상)', 15000, 'living', 'my', '사무용품'],
@@ -1432,6 +1473,7 @@
     accountKindForIssuer: accountKindForIssuer,
     suggestAccountId: suggestAccountId,
     nextClass: nextClass,
+    buildSpotlight: buildSpotlight,
     isFixedSuggested: isFixedSuggested,
     suggestClass: suggestClass,
     FIXED_KEYWORDS: FIXED_KEYWORDS,

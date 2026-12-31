@@ -12,10 +12,10 @@
 <meta name="format-detection" content="telephone=no">
 <meta name="description" content="부부 2인 전용 가계부 — 명세서만 올리면 알아서 결산">
 <title>MYS가계부</title>
-<link rel="manifest" href="manifest.json?v=19">
-<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=19">
-<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=19">
-<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=19">
+<link rel="manifest" href="manifest.json?v=20">
+<link rel="icon" type="image/svg+xml" href="./favicon.svg?v=20">
+<link rel="icon" type="image/png" sizes="192x192" href="./icon-192.png?v=20">
+<link rel="apple-touch-icon" sizes="180x180" href="./icon-180.png?v=20">
 <style>
   :root{
     color-scheme:dark;
@@ -126,6 +126,16 @@
   .hero-part.p-business .dot{background:#c084fc;}
   .hero-part-amt{display:block;margin-top:4px;font-size:clamp(11px, 3.05vw, 13px);font-weight:800;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);}
   .hero-part-amt em{font-style:normal;font-size:.85em;font-weight:700;margin-left:1px;letter-spacing:0;color:var(--muted);}
+  /* v20: 3칸 바로 아래 미니 3칸 — 적금 / 배달 / 유류비 (총지출에 더하지 않는 교차 요약, 좀 더 콤팩트) */
+  .hero-spot{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:6px;}
+  .hero-spot-card{min-width:0;padding:7px 8px 6px;border-radius:12px;background:var(--bg-2);border:1px solid var(--line);}
+  .hero-spot-label{display:flex;align-items:center;gap:4px;font-size:10.5px;font-weight:700;color:var(--muted);white-space:nowrap;letter-spacing:-.01em;line-height:1.25;overflow:hidden;text-overflow:ellipsis;}
+  .hero-spot-ico{font-size:10.5px;line-height:1;flex:0 0 auto;}
+  .hero-spot-card.s-savings .hero-spot-label{color:#fde68a;}
+  .hero-spot-card.s-delivery .hero-spot-label{color:#fdba74;}
+  .hero-spot-card.s-fuel .hero-spot-label{color:#6ee7b7;}
+  .hero-spot-amt{display:block;margin-top:3px;font-size:clamp(10.5px, 3vw, 12.5px);font-weight:800;letter-spacing:-.035em;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--text);line-height:1.2;}
+  .hero-spot-amt em{font-style:normal;font-size:.85em;font-weight:700;margin-left:1px;letter-spacing:0;color:var(--muted);}
 
   /* ---------- 메인 CTA ---------- */
   .cta{
@@ -349,6 +359,7 @@
   .tx-edit h3{font-size:18px;font-weight:800;letter-spacing:-.02em;}
   .efield{margin-top:13px;}
   .efield > label{display:block;margin-bottom:6px;font-size:12px;font-weight:700;color:var(--muted);}
+  .efield-hint{margin-top:5px;font-size:11px;line-height:1.45;color:var(--muted-2);word-break:keep-all;}
   .e2{display:grid;grid-template-columns:1fr 1fr;gap:8px;}
   .chips{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:5px;}
   .chip{min-width:0;height:42px;padding:0 2px;border-radius:12px;background:var(--card-2);border:1px solid var(--line-2);color:var(--muted);font-size:11.5px;font-weight:700;white-space:nowrap;letter-spacing:-.02em;}
@@ -591,8 +602,8 @@
 <div id="dialogRoot"></div>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-<script src="./config.js?v=19"></script>
-<script src="./core.js?v=19"></script>
-<script src="./app.js?v=19"></script>
+<script src="./config.js?v=20"></script>
+<script src="./core.js?v=20"></script>
+<script src="./app.js?v=20"></script>
 </body>
 </html>
